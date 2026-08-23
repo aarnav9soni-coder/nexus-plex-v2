@@ -1,12 +1,14 @@
 import express from "express";
 import cors from "cors";
 import path from "path";
+import http from "http";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
+  const httpServer = http.createServer(app);
 
   app.use(cors());
   app.use(express.json({ limit: "50mb" }));
@@ -1220,7 +1222,13 @@ Return ONLY raw valid JSON with NO markdown formatting wrapper:
   // Vite middleware for development vs static serve for production
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        // Run HMR over the shared Express HTTP server so Vite doesn't bind its
+        // own fixed WS port (24678), which collides on restart in the sandbox.
+        // clientPort 443 lets the browser connect back through the preview proxy.
+        ws: { server: httpServer, clientPort: 443 },
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -1232,9 +1240,36 @@ Return ONLY raw valid JSON with NO markdown formatting wrapper:
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
-  });
+  // If a previous instance hasn't fully released the port yet (common during
+  // preview/dev-server restarts), retry briefly instead of crashing so the
+  // preview probe doesn't get stuck on a dead process.
+  const listenWithRetry = (attemptsLeft = 10) => {
+    httpServer.once("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EADDRINUSE" && attemptsLeft > 0) {
+        console.warn(`Port ${PORT} in use, retrying in 500ms... (${attemptsLeft} left)`);
+        setTimeout(() => {
+          httpServer.close();
+          listenWithRetry(attemptsLeft - 1);
+        }, 500);
+      } else {
+        console.error("Failed to start server:", err);
+        process.exit(1);
+      }
+    });
+    httpServer.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on http://0.0.0.0:${PORT}`);
+    });
+  };
+  listenWithRetry();
+
+  // Release the port promptly on restart signals so the next instance can bind.
+  const shutdown = () => {
+    httpServer.close(() => process.exit(0));
+    // Force-exit if close hangs on open keep-alive connections.
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
 startServer();
