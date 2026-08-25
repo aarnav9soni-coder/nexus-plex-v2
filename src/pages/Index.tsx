@@ -9,6 +9,7 @@ import { ThemeSelector } from "@/components/ThemeSelector";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { AuthModal, UserProfile } from "@/components/AuthModal";
 import { getStoredUser, saveUser, clearUser } from "@/utils/userStore";
+import { supabase, mapSupabaseUserToProfile, signOutSupabase } from "@/lib/supabase";
 import { LiveVoiceModal } from "@/components/LiveVoiceModal";
 import { Header } from "@/components/Header";
 import { getStoredTheme, applyTheme } from "@/utils/theme";
@@ -42,7 +43,13 @@ export default function Index() {
   const [messagesMap, setMessagesMap] = useState<Record<string, ChatMessageData[]>>({});
   const [selectedModel, setSelectedModel] = useState<string>("gemini-3.7-flash");
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  // Default to compact icon bar on tablets/small laptops, open on large screens (xl: 1280px+)
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return window.innerWidth >= 1280;
+    }
+    return false;
+  });
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState<boolean>(false);
   const [isCapabilitiesOpen, setIsCapabilitiesOpen] = useState<boolean>(false);
@@ -76,6 +83,31 @@ export default function Index() {
       setIsAuthModalOpen(true);
     }
 
+    // Set up Supabase auth state listener
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (
+        session?.user &&
+        (event === "SIGNED_IN" ||
+          event === "INITIAL_SESSION" ||
+          event === "USER_UPDATED" ||
+          event === "TOKEN_REFRESHED")
+      ) {
+        const profile = mapSupabaseUserToProfile(session.user, session.access_token);
+        saveUser(profile);
+        setUser(profile);
+        setIsAuthModalOpen(false);
+      } else if (event === "SIGNED_OUT") {
+        const current = getStoredUser();
+        if (current && current.authProvider !== "guest") {
+          setUser(null);
+          clearUser();
+          setIsAuthModalOpen(true);
+        }
+      }
+    });
+
     const handleUserAuthChange = (e: any) => {
       if (e.detail?.user !== undefined) {
         setUser(e.detail.user);
@@ -94,6 +126,7 @@ export default function Index() {
     window.addEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
     window.addEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     return () => {
+      subscription?.unsubscribe();
       window.removeEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
       window.removeEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     };
@@ -162,12 +195,13 @@ export default function Index() {
     showSuccess(`Authenticated as ${profile.name} (${profile.email})`);
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     const currentEmail = user?.email;
     setUser(null);
     setSessions([]);
     setMessagesMap({});
     setActiveSessionId("");
+    await signOutSupabase();
     clearUser();
     setShowProfileMenu(false);
     setIsAuthModalOpen(true);
@@ -297,6 +331,7 @@ export default function Index() {
       sender: "assistant",
       text: "",
       timestamp,
+      modelUsed: selectedModel,
       isStreaming: true,
     };
 
@@ -311,32 +346,63 @@ export default function Index() {
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
+    let regenChunkBuffer = "";
+    let regenRafId: number | null = null;
+
+    const flushRegenBuffer = () => {
+      if (regenChunkBuffer.length > 0) {
+        const textToFlush = regenChunkBuffer;
+        regenChunkBuffer = "";
+        setMessagesMap((prev) => {
+          const sMsgs = prev[activeSessionId] || [];
+          return {
+            ...prev,
+            [activeSessionId]: sMsgs.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + textToFlush } : m)),
+          };
+        });
+      }
+      regenRafId = null;
+    };
+
     await streamChatResponse({
       messages: updatedHistory,
       model: selectedModel,
       userEmail: user?.email,
       signal: abortController.signal,
       onChunk: (chunkText: string) => {
-        setMessagesMap((prev) => {
-          const sMsgs = prev[activeSessionId] || [];
-          return {
-            ...prev,
-            [activeSessionId]: sMsgs.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + chunkText } : m)),
-          };
-        });
+        regenChunkBuffer += chunkText;
+        if (regenRafId === null) {
+          regenRafId = requestAnimationFrame(flushRegenBuffer);
+        }
       },
       onComplete: () => {
+        if (regenRafId !== null) {
+          cancelAnimationFrame(regenRafId);
+          regenRafId = null;
+        }
+        const remaining = regenChunkBuffer;
+        regenChunkBuffer = "";
         setIsGenerating(false);
         abortControllerRef.current = null;
         setMessagesMap((prev) => {
           const sMsgs = prev[activeSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false } : m)),
+            [activeSessionId]: sMsgs.map((m) =>
+              m.id === aiMsgId
+                ? { ...m, text: remaining ? m.text + remaining : m.text, isStreaming: false }
+                : m
+            ),
           };
         });
       },
       onError: (errMsg: string) => {
+        if (regenRafId !== null) {
+          cancelAnimationFrame(regenRafId);
+          regenRafId = null;
+        }
+        const remaining = regenChunkBuffer;
+        regenChunkBuffer = "";
         setIsGenerating(false);
         abortControllerRef.current = null;
         showError(errMsg);
@@ -346,7 +412,13 @@ export default function Index() {
             ...prev,
             [activeSessionId]: sMsgs.map((m) =>
               m.id === aiMsgId
-                ? { ...m, isStreaming: false, text: m.text ? `${m.text}\n\n⚠️ Stream error: ${errMsg}` : `⚠️ Error: ${errMsg}` }
+                ? {
+                    ...m,
+                    isStreaming: false,
+                    text: (remaining ? m.text + remaining : m.text)
+                      ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ Stream error: ${errMsg}`
+                      : `⚠️ Error: ${errMsg}`,
+                  }
                 : m
             ),
           };
@@ -497,6 +569,7 @@ export default function Index() {
       text: "",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       commandType: initialCommandType,
+      modelUsed: selectedModel,
       isStreaming: true,
     };
 
@@ -742,13 +815,13 @@ export default function Index() {
     const visionResult = resolveVisionModel(selectedModel, attachedFiles);
     const effectiveModel = visionResult.recommendedModel;
 
-    await streamChatResponse({
-      messages: effectiveUserMsgs,
-      model: effectiveModel,
-      systemInstruction,
-      userEmail: user?.email,
-      signal: abortController.signal,
-      onChunk: (chunkText: string) => {
+    let sendChunkBuffer = "";
+    let sendRafId: number | null = null;
+
+    const flushSendBuffer = () => {
+      if (sendChunkBuffer.length > 0) {
+        const textToFlush = sendChunkBuffer;
+        sendChunkBuffer = "";
         setMessagesMap((prev) => {
           const sessionMsgs = prev[activeSessionId] || [];
           return {
@@ -757,26 +830,61 @@ export default function Index() {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
-                  text: m.text + chunkText,
+                  text: m.text + textToFlush,
                 };
               }
               return m;
             }),
           };
         });
+      }
+      sendRafId = null;
+    };
+
+    await streamChatResponse({
+      messages: effectiveUserMsgs,
+      model: effectiveModel,
+      systemInstruction,
+      userEmail: user?.email,
+      signal: abortController.signal,
+      onChunk: (chunkText: string) => {
+        sendChunkBuffer += chunkText;
+        if (sendRafId === null) {
+          sendRafId = requestAnimationFrame(flushSendBuffer);
+        }
       },
       onComplete: () => {
+        if (sendRafId !== null) {
+          cancelAnimationFrame(sendRafId);
+          sendRafId = null;
+        }
+        const remaining = sendChunkBuffer;
+        sendChunkBuffer = "";
         setIsGenerating(false);
         abortControllerRef.current = null;
         setMessagesMap((prev) => {
           const sessionMsgs = prev[activeSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false } : m)),
+            [activeSessionId]: sessionMsgs.map((m) =>
+              m.id === aiMsgId
+                ? {
+                    ...m,
+                    text: remaining ? m.text + remaining : m.text,
+                    isStreaming: false,
+                  }
+                : m
+            ),
           };
         });
       },
       onError: (errMsg: string) => {
+        if (sendRafId !== null) {
+          cancelAnimationFrame(sendRafId);
+          sendRafId = null;
+        }
+        const remaining = sendChunkBuffer;
+        sendChunkBuffer = "";
         setIsGenerating(false);
         abortControllerRef.current = null;
         showError(errMsg);
@@ -789,7 +897,9 @@ export default function Index() {
                 return {
                   ...m,
                   isStreaming: false,
-                  text: m.text ? `${m.text}\n\n⚠️ Stream error: ${errMsg}` : `⚠️ Error: ${errMsg}`,
+                  text: (remaining ? m.text + remaining : m.text)
+                    ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ Stream error: ${errMsg}`
+                    : `⚠️ Error: ${errMsg}`,
                 };
               }
               return m;
@@ -804,7 +914,7 @@ export default function Index() {
 
   return (
     <div
-      className="flex h-screen w-screen overflow-hidden font-sans antialiased transition-colors"
+      className="flex h-screen h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
       style={{ backgroundColor: "var(--app-bg)", color: "var(--app-text)" }}
     >
       {/* Auth Modal Barrier */}
@@ -863,6 +973,8 @@ export default function Index() {
           onCreateNewSession={createNewSession}
           user={user}
           onLogout={handleSignOut}
+          selectedModel={selectedModel}
+          onSelectModel={setSelectedModel}
         />
 
         {/* Center Canvas Streaming Chat Area */}
@@ -901,18 +1013,20 @@ export default function Index() {
         </AnimatePresence>
 
         {/* Bottom Input Dock */}
-        <BottomDock
-          onSendMessage={handleSendMessage}
-          isGenerating={isGenerating}
-          onStopGeneration={handleStopGeneration}
-          selectedModel={selectedModel}
-          onSelectModel={setSelectedModel}
-          onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
-          user={user}
-          onOpenAuth={() => setIsAuthModalOpen(true)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          onSignOut={handleSignOut}
-        />
+        <div className="sticky bottom-0 z-20 shrink-0 bg-gradient-to-t from-[var(--app-bg)] via-[var(--app-bg)]/80 to-transparent backdrop-blur-md pt-1">
+          <BottomDock
+            onSendMessage={handleSendMessage}
+            isGenerating={isGenerating}
+            onStopGeneration={handleStopGeneration}
+            selectedModel={selectedModel}
+            onSelectModel={setSelectedModel}
+            onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
+            user={user}
+            onOpenAuth={() => setIsAuthModalOpen(true)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onSignOut={handleSignOut}
+          />
+        </div>
       </div>
 
       {/* Settings Modal (BYOK Key Manager) */}

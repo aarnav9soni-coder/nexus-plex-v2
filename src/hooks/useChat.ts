@@ -304,6 +304,20 @@ export function useChat(options: UseChatOptions = {}) {
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
+      let chunkBuffer = "";
+      let rafId: number | null = null;
+
+      const flushBuffer = () => {
+        if (chunkBuffer.length > 0) {
+          const textToFlush = chunkBuffer;
+          chunkBuffer = "";
+          setMessages((prev) =>
+            prev.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + textToFlush } : m))
+          );
+        }
+        rafId = null;
+      };
+
       try {
         await streamGeminiChat({
           messages: updatedHistory,
@@ -312,16 +326,37 @@ export function useChat(options: UseChatOptions = {}) {
           userEmail,
           signal: abortController.signal,
           onChunk: (chunkText: string) => {
-            setMessages((prev) =>
-              prev.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + chunkText } : m))
-            );
+            chunkBuffer += chunkText;
+            if (rafId === null) {
+              rafId = requestAnimationFrame(flushBuffer);
+            }
           },
           onComplete: () => {
+            if (rafId !== null) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            const remaining = chunkBuffer;
+            chunkBuffer = "";
             setMessages((prev) =>
-              prev.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false } : m))
+              prev.map((m) =>
+                m.id === aiMsgId
+                  ? {
+                      ...m,
+                      text: remaining ? m.text + remaining : m.text,
+                      isStreaming: false,
+                    }
+                  : m
+              )
             );
           },
           onError: (errMessage: string) => {
+            if (rafId !== null) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            const remaining = chunkBuffer;
+            chunkBuffer = "";
             const displayErr = errMessage || "Model service temporarily busy. Re-attempting connection...";
             setError(displayErr);
             setMessages((prev) =>
@@ -330,7 +365,9 @@ export function useChat(options: UseChatOptions = {}) {
                   ? {
                       ...m,
                       isStreaming: false,
-                      text: m.text ? `${m.text}\n\n⚠️ ${displayErr}` : `⚠️ ${displayErr}`,
+                      text: (remaining ? m.text + remaining : m.text)
+                        ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ ${displayErr}`
+                        : `⚠️ ${displayErr}`,
                     }
                   : m
               )
@@ -338,6 +375,10 @@ export function useChat(options: UseChatOptions = {}) {
           },
         });
       } catch (err: unknown) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
         const errMsg = err instanceof Error ? err.message : "Encountered an issue generating response.";
         console.error("[Nexus Router] API Error Details:", err);
         setError(errMsg);
@@ -389,6 +430,20 @@ export function useChat(options: UseChatOptions = {}) {
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
+      let retryChunkBuffer = "";
+      let retryRafId: number | null = null;
+
+      const flushRetryBuffer = () => {
+        if (retryChunkBuffer.length > 0) {
+          const textToFlush = retryChunkBuffer;
+          retryChunkBuffer = "";
+          setMessages((prev) =>
+            prev.map((m) => (m.id === failedAiMsgId ? { ...m, text: m.text + textToFlush } : m))
+          );
+        }
+        retryRafId = null;
+      };
+
       try {
         await streamGeminiChat({
           messages: historyUpToUser,
@@ -396,16 +451,37 @@ export function useChat(options: UseChatOptions = {}) {
           userEmail,
           signal: abortController.signal,
           onChunk: (chunkText: string) => {
-            setMessages((prev) =>
-              prev.map((m) => (m.id === failedAiMsgId ? { ...m, text: m.text + chunkText } : m))
-            );
+            retryChunkBuffer += chunkText;
+            if (retryRafId === null) {
+              retryRafId = requestAnimationFrame(flushRetryBuffer);
+            }
           },
           onComplete: () => {
+            if (retryRafId !== null) {
+              cancelAnimationFrame(retryRafId);
+              retryRafId = null;
+            }
+            const remaining = retryChunkBuffer;
+            retryChunkBuffer = "";
             setMessages((prev) =>
-              prev.map((m) => (m.id === failedAiMsgId ? { ...m, isStreaming: false } : m))
+              prev.map((m) =>
+                m.id === failedAiMsgId
+                  ? {
+                      ...m,
+                      text: remaining ? m.text + remaining : m.text,
+                      isStreaming: false,
+                    }
+                  : m
+              )
             );
           },
           onError: (errMessage: string) => {
+            if (retryRafId !== null) {
+              cancelAnimationFrame(retryRafId);
+              retryRafId = null;
+            }
+            const remaining = retryChunkBuffer;
+            retryChunkBuffer = "";
             setError(errMessage);
             setMessages((prev) =>
               prev.map((m) =>
@@ -413,7 +489,9 @@ export function useChat(options: UseChatOptions = {}) {
                   ? {
                       ...m,
                       isStreaming: false,
-                      text: `⚠️ Error: ${errMessage}`,
+                      text: (remaining ? m.text + remaining : m.text)
+                        ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ Error: ${errMessage}`
+                        : `⚠️ Error: ${errMessage}`,
                     }
                   : m
               )
@@ -421,6 +499,10 @@ export function useChat(options: UseChatOptions = {}) {
           },
         });
       } catch (err: unknown) {
+        if (retryRafId !== null) {
+          cancelAnimationFrame(retryRafId);
+          retryRafId = null;
+        }
         const errMsg = err instanceof Error ? err.message : "Retry failed";
         console.error("[Nexus Router] API Error Details:", errMsg);
         setError(errMsg);

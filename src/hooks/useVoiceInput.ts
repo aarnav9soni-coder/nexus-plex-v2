@@ -15,6 +15,7 @@ export interface VoiceInputOptions {
   interimResults?: boolean;
   onInterimTranscript?: (text: string) => void;
   onFinalTranscript?: (text: string) => void;
+  onChunk?: (chunk: string, fullTranscript: string) => void;
   onError?: (error: string) => void;
 }
 
@@ -203,7 +204,8 @@ export function useVoiceInput(): UseVoiceInputReturn {
     try {
       const recognition = new SpeechRecognition();
       recognition.continuous = options?.continuous !== false;
-      recognition.interimResults = options?.interimResults !== false;
+      // Default to false for high-accuracy direct prompt insertion, or true if requested
+      recognition.interimResults = options?.interimResults === true;
       recognition.lang = options?.lang || "en-US";
       recognition.maxAlternatives = 1;
 
@@ -214,7 +216,7 @@ export function useVoiceInput(): UseVoiceInputReturn {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           const transcriptChunk = res[0].transcript;
-          if (res.isFinal) {
+          if (res.isFinal || recognition.interimResults === false) {
             finalChunk += transcriptChunk;
           } else {
             interim += transcriptChunk;
@@ -222,14 +224,18 @@ export function useVoiceInput(): UseVoiceInputReturn {
         }
 
         if (finalChunk) {
+          const trimmedChunk = finalChunk.trim();
           accumulatedTranscriptRef.current = (
             accumulatedTranscriptRef.current +
             " " +
-            finalChunk
+            trimmedChunk
           ).trim();
           if (isComponentMounted.current) {
             setTranscript(accumulatedTranscriptRef.current);
             setInterimTranscript("");
+          }
+          if (options?.onChunk) {
+            options.onChunk(trimmedChunk, accumulatedTranscriptRef.current);
           }
           if (options?.onFinalTranscript) {
             options.onFinalTranscript(accumulatedTranscriptRef.current);

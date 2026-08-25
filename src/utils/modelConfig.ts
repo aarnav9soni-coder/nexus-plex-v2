@@ -4,13 +4,14 @@ import { Sparkles, Cpu, Zap, Layers, Bot, Globe, Brain } from "lucide-react";
 export interface ModelOption {
   id: string;
   name: string;
-  provider: "google" | "openai" | "anthropic" | "xai" | "openrouter" | "pollinations";
+  provider: "google" | "openai" | "anthropic" | "xai" | "openrouter" | "pollinations" | "groq";
   badge: string;
   description: string;
   speed: "Ultra Fast" | "Fast" | "Deep Reasoner";
   apiModelId: string;
   openRouterSlug?: string;
   pollinationsModel?: string;
+  groqModel?: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
@@ -19,21 +20,51 @@ export const SUPPORTED_MODELS: ModelOption[] = [
     id: "gemini-3.7-flash",
     name: "Gemini 3.7 Flash",
     provider: "google",
-    badge: "Default Gateway",
-    description: "Ultra-fast high-performance multimodal LLM with instant streaming.",
+    badge: "Fast & Multimodal",
+    description: "High-performance multimodal model with zero thinking delay.",
     speed: "Ultra Fast",
     apiModelId: "gemini-3.7-flash",
     icon: Zap,
   },
   {
     id: "gemini-3.1-pro-preview",
-    name: "Gemini 3.1 Pro",
+    name: "Gemini 3.1 Pro Preview",
     provider: "google",
-    badge: "Reasoning",
-    description: "Advanced analytical reasoning & complex code synthesis.",
+    badge: "Pro Preview",
+    description: "Google's next-gen reasoning & complex synthesis model with free API key support.",
     speed: "Deep Reasoner",
     apiModelId: "gemini-3.1-pro-preview",
     icon: Sparkles,
+  },
+  {
+    id: "gemini-2.5-pro",
+    name: "Gemini 2.5 Pro",
+    provider: "google",
+    badge: "Free Pro Reasoning",
+    description: "Deep reasoning & coding intelligence configured for free API keys.",
+    speed: "Deep Reasoner",
+    apiModelId: "gemini-2.5-pro",
+    icon: Brain,
+  },
+  {
+    id: "gemini-2.5-flash",
+    name: "Gemini 2.5 Flash",
+    provider: "google",
+    badge: "Fast & Efficient",
+    description: "Balanced speed & reasoning model optimized for standard free quotas.",
+    speed: "Ultra Fast",
+    apiModelId: "gemini-2.5-flash",
+    icon: Zap,
+  },
+  {
+    id: "gemini-1.5-pro",
+    name: "Gemini 1.5 Pro",
+    provider: "google",
+    badge: "2M Context Pro",
+    description: "Flagship reasoning with massive 2M token context window & free tier fallback.",
+    speed: "Deep Reasoner",
+    apiModelId: "gemini-1.5-pro",
+    icon: Brain,
   },
   {
     id: "gemini-3.1-flash-lite",
@@ -44,6 +75,39 @@ export const SUPPORTED_MODELS: ModelOption[] = [
     speed: "Ultra Fast",
     apiModelId: "gemini-3.1-flash-lite",
     icon: Zap,
+  },
+  {
+    id: "llama-3.1-8b-instant",
+    name: "Llama 3.1 8B (Groq)",
+    provider: "groq",
+    badge: "⚡ Groq Instant",
+    description: "Groq LPU ultra-low latency streaming model for instantaneous answers.",
+    speed: "Ultra Fast",
+    apiModelId: "groq/llama-3.1-8b-instant",
+    groqModel: "llama-3.1-8b-instant",
+    icon: Cpu,
+  },
+  {
+    id: "llama-3.3-70b-versatile",
+    name: "Llama 3.3 70B (Groq)",
+    provider: "groq",
+    badge: "Groq LPU Ultra-Fast",
+    description: "Meta's flagship open model running on Groq LPUs at hundreds of tokens/sec.",
+    speed: "Ultra Fast",
+    apiModelId: "groq/llama-3.3-70b-versatile",
+    groqModel: "llama-3.3-70b-versatile",
+    icon: Zap,
+  },
+  {
+    id: "mixtral-8x7b-32768",
+    name: "Mixtral 8x7B (Groq)",
+    provider: "groq",
+    badge: "Groq MoE 32k",
+    description: "High-throughput Mixture-of-Experts architecture with 32k token context.",
+    speed: "Fast",
+    apiModelId: "groq/mixtral-8x7b-32768",
+    groqModel: "mixtral-8x7b-32768",
+    icon: Layers,
   },
   {
     id: "gpt-4o-mini",
@@ -115,7 +179,7 @@ export const SUPPORTED_MODELS: ModelOption[] = [
   },
   {
     id: "llama-3.3-free",
-    name: "Llama 3.3 70B",
+    name: "Llama 3.3 70B (Free)",
     provider: "openrouter",
     badge: "Free Open Source",
     description: "Zero-key unconstrained open-source intelligence.",
@@ -158,9 +222,13 @@ export function getApiModelId(modelId: string = "gemini-3.7-flash"): string {
   if (found) return found.apiModelId;
 
   const trimmed = modelId.trim();
+  if (trimmed.startsWith("groq/")) return trimmed;
   if (trimmed.includes("/")) return trimmed;
 
   const lower = trimmed.toLowerCase();
+  if (lower.includes("llama-3.3-70b") || lower.includes("70b-versatile") || lower.includes("groq-llama-3.3")) return "groq/llama-3.3-70b-versatile";
+  if (lower.includes("llama-3.1-8b") || lower.includes("8b-instant") || lower.includes("groq-llama-3.1")) return "groq/llama-3.1-8b-instant";
+  if (lower.includes("mixtral") || lower.includes("8x7b") || lower.includes("32768")) return "groq/mixtral-8x7b-32768";
   if (lower.includes("gpt-4o-mini") || lower.includes("4o-mini")) return "openai/gpt-4o-mini";
   if (lower.includes("gpt-4o") || lower.includes("gpt-4") || lower.includes("openai")) return "openai/gpt-4o";
   if (lower.includes("claude-3-haiku") || lower.includes("haiku")) return "anthropic/claude-3-haiku";
@@ -171,6 +239,10 @@ export function getApiModelId(modelId: string = "gemini-3.7-flash"): string {
   if (lower.includes("grok-beta")) return "x-ai/grok-beta";
   if (lower.includes("grok") || lower.includes("xai")) return "x-ai/grok-2-1212";
   if (lower.includes("3.1-pro") || lower.includes("pro-preview")) return "gemini-3.1-pro-preview";
+  if (lower.includes("2.5-pro") || lower.includes("gemini-2.5-pro")) return "gemini-2.5-pro";
+  if (lower.includes("1.5-pro") || lower.includes("gemini-1.5-pro")) return "gemini-1.5-pro";
+  if (lower.includes("2.5-flash") || lower.includes("gemini-2.5-flash")) return "gemini-2.5-flash";
+  if (lower.includes("3.6-flash") || lower.includes("3.6")) return "gemini-3.6-flash";
   if (lower.includes("3.1-flash-lite") || lower.includes("flash-lite") || lower.includes("lite")) return "gemini-3.1-flash-lite";
   if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7")) return "gemini-3.7-flash";
 

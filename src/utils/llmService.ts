@@ -13,6 +13,7 @@ import { getStoredApiKeys } from "./apiKeyStore";
 import { getExecutionMode } from "./executionStore";
 import { getEffectiveSystemPrompt, GLOBAL_SYSTEM_PROMPT, isIdentityQuestion, getIdentityResponse } from "./systemPrompt";
 import { getApiModelId } from "./modelConfig";
+import { callGroqApi, getSafeGroqApiKey } from "./groqService";
 
 export interface ChatMessage {
   sender: "user" | "ai" | "assistant" | "system";
@@ -347,6 +348,30 @@ export async function executeLlmWithCircuitBreaker({
 
   // Determine effective key across all local/session storage
   const userKeys = getStoredApiKeys(userEmail);
+
+  // If Groq model is requested, try Groq direct API call
+  const isGroqModel = selectedModel.startsWith("groq/") || selectedModel.includes("llama-3.3-70b-versatile") || selectedModel.includes("llama-3.1-8b-instant") || selectedModel.includes("mixtral-8x7b-32768");
+  const groqKey = getSafeGroqApiKey(userEmail);
+  if (isGroqModel && groqKey) {
+    try {
+      const groqResult = await callGroqApi({
+        messages,
+        model: selectedModel,
+        systemInstruction: systemPrompt,
+        apiKey: groqKey,
+        userEmail,
+        signal,
+      });
+      if (groqResult && groqResult.trim()) {
+        if (onChunk) onChunk(groqResult.trim());
+        return groqResult.trim();
+      }
+    } catch (groqErr: any) {
+      console.warn("Groq direct call failed in circuit breaker:", groqErr);
+      tierErrors.push(`Groq Direct: ${groqErr?.message || String(groqErr)}`);
+    }
+  }
+
   const resolvedKey =
     openRouterKey?.trim() ||
     userKeys.openrouter?.trim() ||

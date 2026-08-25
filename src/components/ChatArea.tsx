@@ -203,9 +203,15 @@ export function GenerationSkeletonCard({ commandType }: { commandType?: string }
 
 const getModelBadgeLabel = (modelId?: string): string => {
   if (!modelId) return "Gemini 3.7 Flash";
+  const config = getModelConfig(modelId);
+  if (config && config.name) return config.name;
   const id = modelId.toLowerCase();
-  if (id.includes("3.1-pro")) return "Gemini 3.1 Pro";
+  if (id.includes("3.1-pro") || id.includes("pro-preview")) return "Gemini 3.1 Pro Preview";
+  if (id.includes("2.5-pro")) return "Gemini 2.5 Pro";
+  if (id.includes("1.5-pro")) return "Gemini 1.5 Pro";
+  if (id.includes("2.5-flash")) return "Gemini 2.5 Flash";
   if (id.includes("3.1-flash-lite")) return "Gemini 3.1 Flash Lite";
+  if (id.includes("3.6-flash")) return "Gemini 3.6 Flash";
   if (id.includes("gemini") || id.includes("3.7")) return "Gemini 3.7 Flash";
   if (id.includes("gpt-4o-mini")) return "GPT-4o Mini";
   if (id.includes("gpt-4o") || id.includes("openai")) return "GPT-4o";
@@ -213,6 +219,7 @@ const getModelBadgeLabel = (modelId?: string): string => {
   if (id.includes("claude") || id.includes("sonnet")) return "Claude 3.5 Sonnet";
   if (id.includes("deepseek-chat") || id.includes("v3")) return "DeepSeek V3";
   if (id.includes("deepseek") || id.includes("r1")) return "DeepSeek R1";
+  if (id.includes("llama-3.1-8b")) return "Llama 3.1 8B";
   if (id.includes("llama")) return "Llama 3.3 70B";
   if (id.includes("grok-beta")) return "Grok Beta";
   if (id.includes("grok")) return "Grok 2";
@@ -286,6 +293,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const prevMessagesLengthRef = useRef(messages.length);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const handleScroll = () => {
     if (!scrollRef.current) return;
@@ -316,10 +324,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       // New user message or AI response initiated: reset scroll lock & scroll to bottom
       setIsUserScrolledUp(false);
       setShowScrollButton(false);
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      });
     } else if (isGenerating && !isUserScrolledUp) {
-      // Real-time stream generation: pin to bottom as new text streams in
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      // Real-time stream generation: pin to bottom seamlessly as new tokens stream in
+      requestAnimationFrame(() => {
+        if (scrollRef.current && !isUserScrolledUp) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      });
     }
 
     prevMessagesLengthRef.current = messages.length;
@@ -342,7 +358,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-3 md:px-8 pt-4 pb-36 space-y-6 scrollbar-thin transition-colors"
+        className="flex-1 overflow-y-auto px-4 py-6 pb-32 sm:pb-36 space-y-6 scrollbar-thin transition-colors"
         style={{ backgroundColor: "var(--app-bg)", color: "var(--app-text)" }}
       >
         {/* Gemini-Style Centered Minimalist Welcome Screen */}
@@ -354,26 +370,26 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.35, ease: "easeOut" }}
-              className="max-w-3xl mx-auto my-10 md:my-16 text-center space-y-8"
+              className="max-w-2xl mx-auto my-6 md:my-12 text-center space-y-6"
             >
               {/* Centered Gemini Hero Greeting */}
               <div className="space-y-3">
                 <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 via-indigo-500 to-purple-600 text-white shadow-xl shadow-indigo-500/20 mb-2">
                   <Sparkles className="w-6 h-6 animate-pulse" />
                 </div>
-                <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">
+                <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight">
                   <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
                     Hello, {derivedFirstName}
                   </span>
                 </h1>
-                <p className="text-xl md:text-2xl font-medium text-neutral-400 max-w-xl mx-auto leading-relaxed">
+                <p className="text-lg md:text-xl font-medium text-neutral-400 max-w-lg mx-auto leading-relaxed">
                   Where would you like to start today?
                 </p>
               </div>
 
-              {/* Translucent Glass Suggestion Cards Grid */}
+              {/* Translucent Glass Suggestion Cards Grid (Clean 2-column layout for mobile/tablet/desktop) */}
               {onSendPreset && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 max-w-3xl mx-auto pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto pt-2">
                   <motion.button
                     whileHover={{ scale: 1.02, y: -2 }}
                     whileTap={{ scale: 0.98 }}
@@ -518,11 +534,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               return (
                 <motion.div
                   key={msg.id}
-                  layout
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.25, ease: "easeOut" }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
                   className={`flex items-start gap-3.5 ${
                     isUser ? "flex-row-reverse" : "flex-row"
                   }`}
@@ -540,10 +555,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
                   {/* Message Content Bubble */}
                   <div
-                    className={`flex flex-col max-w-[85%] rounded-2xl p-4 shadow-sm border text-sm leading-relaxed ${
+                    className={`flex flex-col min-w-0 ${
                       isUser
-                        ? "bg-[#1E2638] text-white border-[#1E2638] rounded-tr-none"
-                        : "bg-transparent text-[#E2E8F0] border-transparent p-0 shadow-none"
+                        ? "max-w-[88%] sm:max-w-[78%] bg-[#1E2638] text-white border border-[#1E2638] rounded-2xl rounded-tr-none p-3.5 sm:p-4 text-xs sm:text-sm leading-relaxed shadow-sm break-words"
+                        : "w-full max-w-full bg-transparent text-[#E2E8F0] border-transparent p-0 shadow-none text-xs sm:text-sm leading-relaxed"
                     } ${isCurrentlyGenerating ? "border-[#06B6D4]/40" : ""}`}
                   >
                     {/* Sender Header */}
@@ -890,6 +905,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* End of messages scroll anchor */}
+          <div ref={messagesEndRef} className="h-2 shrink-0 pointer-events-none" />
         </div>
       </div>
 
@@ -903,7 +921,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             transition={{ duration: 0.2 }}
             type="button"
             onClick={() => scrollToBottom("smooth")}
-            className="absolute bottom-28 right-6 md:right-10 z-30 px-3.5 py-2 rounded-full bg-[#111622]/90 backdrop-blur-md border border-[#06B6D4]/50 text-[#06B6D4] hover:text-white hover:bg-[#06B6D4]/20 shadow-xl shadow-cyan-950/60 font-bold text-xs flex items-center gap-2 transition-all group cursor-pointer"
+            className="absolute bottom-24 right-4 sm:right-8 md:right-10 z-20 px-3.5 py-2 rounded-full bg-[#111622]/90 backdrop-blur-md border border-[#06B6D4]/50 text-[#06B6D4] hover:text-white hover:bg-[#06B6D4]/20 shadow-xl shadow-cyan-950/60 font-bold text-xs flex items-center gap-2 transition-all group cursor-pointer touch-manipulation"
             title="Scroll to bottom of conversation"
           >
             <ArrowDown className="w-4 h-4 text-[#06B6D4] group-hover:translate-y-0.5 transition-transform" />

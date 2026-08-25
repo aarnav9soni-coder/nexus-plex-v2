@@ -1,8 +1,9 @@
-import React from "react";
-import { Cpu, ShieldCheck, UserCheck, Loader2 } from "lucide-react";
+import React, { useState } from "react";
+import { Cpu, ShieldCheck, UserCheck, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useGoogleAuth } from "@/hooks/useGoogleAuth";
+import { signInWithGoogle } from "@/lib/supabase";
 import { UserProfile, createGuestUser, saveUser } from "@/utils/userStore";
+import { showSuccess, showError } from "@/utils/toast";
 
 export type { UserProfile };
 
@@ -17,26 +18,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onLogin,
   brandName = "Nexus Plex",
 }) => {
-  const { isLoading, triggerGoogleSignIn } = useGoogleAuth();
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
-  const handleContinueWithGoogle = () => {
-    triggerGoogleSignIn({
-      onSuccess: (user) => onLogin(user),
-      onFallback: (guest) => onLogin(guest),
-    });
+  const handleContinueWithGoogle = async () => {
+    try {
+      setIsLoading(true);
+      const { error } = await signInWithGoogle();
+      if (error) {
+        throw error;
+      }
+    } catch (err: any) {
+      console.error("Supabase Google OAuth error:", err);
+      showError(err.message || "Failed to initiate Google sign-in.");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleContinueAsGuest = () => {
     const guest = createGuestUser();
     saveUser(guest);
     onLogin(guest);
+    showSuccess("Entered as Guest (Preview Session)");
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 animate-in fade-in duration-300">
-      <div className="bg-[#111622] border border-[#1E2638] rounded-3xl w-full max-w-md p-8 shadow-2xl relative overflow-hidden space-y-6 text-center">
+      <div className="bg-[#111622] border border-[#1E2638] rounded-3xl w-full max-w-md md:max-w-xl max-h-[85vh] overflow-y-auto p-6 sm:p-8 shadow-2xl relative space-y-6 text-center scrollbar-thin">
         {/* Glow ambient decoration */}
         <div className="absolute -top-24 -left-24 w-48 h-48 bg-[#06B6D4]/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-[#8B5CF6]/20 rounded-full blur-3xl pointer-events-none" />
@@ -51,7 +61,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             Welcome to <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#06B6D4] to-[#8B5CF6]">{brandName}</span>
           </h2>
           <p className="text-xs text-[#E2E8F0]/70 leading-relaxed max-w-xs mx-auto">
-            Sign in with your Google Account to access your personal AI workspace with private, isolated state.
+            Experience the multimodal AI workspace. Sign in with Google or continue immediately in Guest Preview mode.
           </p>
         </div>
 
@@ -61,7 +71,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             type="button"
             disabled={isLoading}
             onClick={handleContinueWithGoogle}
-            className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-3.5 h-12 rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-80"
+            className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-3.5 h-12 rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-80 cursor-pointer"
           >
             {isLoading ? (
               <Loader2 className="w-5 h-5 animate-spin text-slate-800" />
@@ -86,28 +96,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </svg>
             )}
             <span className="text-sm tracking-tight">
-              {isLoading ? "Authenticating with Google..." : "Continue with Google"}
+              {isLoading ? "Connecting to Google..." : "Continue with Google"}
             </span>
           </Button>
 
-          {/* Secondary Guest Option */}
-          <button
+          {/* Divider */}
+          <div className="relative flex items-center justify-center py-1">
+            <div className="border-t border-[#1E2638] w-full" />
+            <span className="bg-[#111622] px-3 text-[10px] text-[#E2E8F0]/40 font-semibold uppercase tracking-wider">
+              or
+            </span>
+          </div>
+
+          {/* Secondary Guest / Preview Option */}
+          <Button
             type="button"
+            variant="outline"
             onClick={handleContinueAsGuest}
-            className="w-full text-xs text-[#E2E8F0]/60 hover:text-white py-2 flex items-center justify-center gap-1.5 transition-colors font-medium"
+            className="w-full bg-[#182030] hover:bg-[#202B40] border-[#2A364F] text-[#E2E8F0] hover:text-white font-medium py-3 h-11 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer text-xs"
           >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Continue as Guest</span>
-          </button>
+            <UserCheck className="w-4 h-4 text-[#06B6D4]" />
+            <span>Continue as Guest (Instant Preview)</span>
+            <Sparkles className="w-3 h-3 text-[#8B5CF6] ml-auto opacity-70" />
+          </Button>
         </div>
 
         {/* Footer Security Badge */}
         <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-[#E2E8F0]/50 relative z-10">
           <ShieldCheck className="w-3.5 h-3.5 text-[#06B6D4]" />
-          <span>Google OAuth 2.0 • Isolated Private Session</span>
+          <span>Supabase Auth • Google OAuth</span>
         </div>
       </div>
     </div>
   );
 };
-

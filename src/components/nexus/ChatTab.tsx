@@ -65,6 +65,10 @@ export const PERSONAS = [
 
 export const MODEL_OPTIONS = [
   { id: "gemini-3.7-flash", label: "♊ Gemini 3.7 Flash", provider: "google", description: "Default - Fast & Multimodal" },
+  { id: "gemini-3.6-flash", label: "⚡ Gemini 3.6 Flash", provider: "google", description: "Speed Optimized Instant Model" },
+  { id: "llama-3.1-8b-instant", label: "⚡ Groq Llama 3.1 8B", provider: "groq", description: "Groq LPU Instant Answer" },
+  { id: "llama-3.3-70b-versatile", label: "⚡ Groq Llama 3.3 70B", provider: "groq", description: "Groq LPU Ultra-Fast" },
+  { id: "mixtral-8x7b-32768", label: "⚡ Groq Mixtral 8x7B", provider: "groq", description: "Groq MoE 32k" },
   { id: "gemini-3.1-pro-preview", label: "♊ Gemini 3.1 Pro", provider: "google", description: "Complex Reasoning & Large Context" },
   { id: "deepseek-r1", label: "🧠 DeepSeek R1", provider: "pollinations", description: "Reasoning & Logic" },
   { id: "llama-3.3-70b", label: "🦙 Llama 3.3 70B", provider: "pollinations", description: "Open Source General" },

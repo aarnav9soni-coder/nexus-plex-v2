@@ -631,7 +631,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
               window.speechSynthesis.cancel();
             }
           }}
-          className={`p-3 rounded-2xl transition-all ${
+          className={`min-w-[44px] min-h-[44px] p-3 rounded-2xl transition-all flex items-center justify-center touch-manipulation ${
             isMuted
               ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
               : "bg-slate-800/80 border border-slate-700/80 text-slate-200 hover:bg-slate-700/80 hover:text-white"
@@ -646,7 +646,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
           type="button"
           onClick={startListeningCycle}
           disabled={voiceState === "thinking"}
-          className="bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-slate-950 font-black px-5 py-3 rounded-2xl shadow-lg shadow-cyan-500/20 text-xs sm:text-sm flex items-center gap-2 flex-1 justify-center transition-all active:scale-95"
+          className="min-h-[44px] bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-slate-950 font-black px-5 py-3 rounded-2xl shadow-lg shadow-cyan-500/20 text-xs sm:text-sm flex items-center gap-2 flex-1 justify-center transition-all active:scale-95 touch-manipulation"
         >
           {voiceState === "listening" ? (
             <>
@@ -670,7 +670,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
         <button
           type="button"
           onClick={handleClose}
-          className="p-3 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 hover:text-rose-200 transition-colors shadow-lg flex items-center justify-center shrink-0"
+          className="min-w-[44px] min-h-[44px] p-3 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 hover:text-rose-200 transition-colors shadow-lg flex items-center justify-center shrink-0 touch-manipulation"
           title="End Live Voice Session"
         >
           <PhoneOff className="w-5 h-5" />

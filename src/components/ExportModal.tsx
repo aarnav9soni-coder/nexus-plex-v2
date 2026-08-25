@@ -100,7 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.95, opacity: 0, y: 10 }}
           transition={{ type: "spring", stiffness: 350, damping: 25 }}
-          className="relative w-full max-w-lg overflow-hidden rounded-3xl border bg-slate-900/95 shadow-2xl p-6 text-slate-100 z-10"
+          className="relative w-full max-w-md md:max-w-xl max-h-[85vh] overflow-y-auto rounded-3xl border bg-slate-900/95 shadow-2xl p-4 sm:p-6 text-slate-100 z-10 scrollbar-thin"
           style={{ borderColor: "var(--app-border)" }}
         >
           {/* Top Header */}

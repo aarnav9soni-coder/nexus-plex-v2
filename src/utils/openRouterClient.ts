@@ -136,7 +136,79 @@ export async function streamOpenRouterChat(options: OpenRouterStreamOptions): Pr
     });
   });
 
-  // TIER 1: OpenRouter API if key exists or if model is free tier
+  // TIER 0: Server-side /api/chat streaming route (Zero browser CORS / origin issues)
+  try {
+    const userKeys = getStoredApiKeys(userEmail);
+    if (resolvedKey) userKeys.openrouter = resolvedKey;
+
+    const sResponse = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: messages.map((m) => ({
+          sender: m.sender === "user" ? "user" : "ai",
+          text: m.text || "",
+          files: m.files,
+        })),
+        model: openRouterSlug,
+        systemInstruction: sysPrompt,
+        userKeys,
+        executionMode: getExecutionMode(),
+      }),
+      signal,
+    });
+
+    if (sResponse.ok && sResponse.body) {
+      const reader = sResponse.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const dataStr = trimmed.replace(/^data:\s*/, "");
+          if (dataStr === "[DONE]") {
+            onComplete();
+            return;
+          }
+
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (parsed.text) {
+              hasEmittedChunk = true;
+              onChunk(parsed.text);
+            }
+          } catch {
+            if (dataStr) {
+              hasEmittedChunk = true;
+              onChunk(dataStr);
+            }
+          }
+        }
+      }
+
+      if (hasEmittedChunk) {
+        onComplete();
+        return;
+      }
+    }
+  } catch (srvErr: any) {
+    if (srvErr?.name === "AbortError") {
+      onComplete();
+      return;
+    }
+    console.warn("[OpenRouter Client] Server /api/chat fallback triggered:", srvErr);
+  }
+
+  // TIER 1: Direct OpenRouter API if key exists or if model is free tier
   if (resolvedKey || openRouterSlug.includes(":free") || openRouterSlug.includes("llama") || openRouterSlug.includes("deepseek")) {
     try {
       const headers: Record<string, string> = {

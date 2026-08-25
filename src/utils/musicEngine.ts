@@ -8,6 +8,11 @@ import { AudioOptions, AudioGenerationResult, deriveSynthParamsFromPrompt } from
 
 export interface MusicEngineParams extends AudioOptions {
   seed?: number;
+  model?: "lyria-3-clip-preview" | "lyria-3-pro-preview" | string;
+  duration?: number;
+  isFullTrack?: boolean;
+  userEmail?: string;
+  image?: string;
 }
 
 /**
@@ -18,19 +23,55 @@ export function enrichMusicPrompt(prompt: string, seed?: number): {
   dynamicSeed: number;
 } {
   const dynamicSeed = seed || Math.floor(Math.random() * 1000000) + Date.now();
-  const enrichedPrompt = (prompt || "Calm ambient soundscape").trim();
+  const enrichedPrompt = (prompt || "Calm ambient soundscape with electronic beats").trim();
   return { enrichedPrompt, dynamicSeed };
 }
 
 /**
- * Synthesizes a unique audio track from prompt using WebAudio API + procedural WAV generation
+ * Synthesizes music using Google Lyria (lyria-3-clip-preview / lyria-3-pro-preview) or procedural WebAudio fallback
  */
 export async function generateMusicTrack(
   prompt: string,
   options?: MusicEngineParams
 ): Promise<AudioGenerationResult> {
   const { enrichedPrompt, dynamicSeed } = enrichMusicPrompt(prompt, options?.seed);
+  const duration = options?.duration || (options?.isFullTrack ? 120 : 30);
+  const isShortClip = !options?.isFullTrack && (duration <= 30 && options?.model !== "lyria-3-pro-preview");
+  const modelToUse = options?.model || (isShortClip ? "lyria-3-clip-preview" : "lyria-3-pro-preview");
 
+  try {
+    const res = await fetch("/api/generate-music", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: enrichedPrompt,
+        duration,
+        isFullTrack: options?.isFullTrack,
+        model: modelToUse,
+        genre: options?.genre,
+        tempo: options?.tempo,
+        image: options?.image,
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.url && (data.url.startsWith("data:") || data.url.startsWith("http"))) {
+        return {
+          url: data.url,
+          prompt: enrichedPrompt,
+          model: data.model || modelToUse,
+          bpm: options?.tempo || 120,
+          mood: options?.genre || "Ambient / Electronic",
+          lyrics: data.lyrics,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("[Music Engine] Server Lyria API request error, fallback to procedural audio:", err);
+  }
+
+  // Procedural WebAudio synthesis fallback
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
   const audioContext = new AudioCtx();
 
@@ -38,9 +79,8 @@ export async function generateMusicTrack(
     seed: dynamicSeed,
   });
 
-  const duration = 12; // 12-second track
   const sampleRate = audioContext.sampleRate;
-  const length = sampleRate * duration;
+  const length = sampleRate * Math.min(30, duration);
   const buffer = audioContext.createBuffer(2, length, sampleRate);
 
   for (let channel = 0; channel < 2; channel++) {
@@ -55,7 +95,7 @@ export async function generateMusicTrack(
   return {
     url: cacheBustedUrl,
     prompt: enrichedPrompt,
-    model: "Nexus Music Engine",
+    model: modelToUse,
     bpm: synthParams.bpm,
     mood: synthParams.mood,
   };

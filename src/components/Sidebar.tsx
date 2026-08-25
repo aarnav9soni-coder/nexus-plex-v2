@@ -87,20 +87,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Mobile/Tablet Backdrop Overlay (< 768px) */}
+      {/* Mobile/Tablet Backdrop Overlay (< 1024px) */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden animate-in fade-in duration-200"
           onClick={onToggleOpen}
         />
       )}
 
       {/* Slide-Over Drawer Container */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col border-r transition-all duration-300 md:static ${
+        className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col border-r transition-all duration-300 lg:static ${
           isOpen
             ? "translate-x-0 w-72"
-            : "-translate-x-full md:translate-x-0 md:w-16"
+            : "-translate-x-full lg:translate-x-0 lg:w-16"
         }`}
         style={{
           backgroundColor: "var(--app-panel)",
@@ -110,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Top Navigation Bar inside Sidebar */}
         <div
-          className={`flex items-center h-16 border-b ${isOpen ? "justify-between px-4" : "justify-center px-2"}`}
+          className={`flex items-center h-16 border-b shrink-0 ${isOpen ? "justify-between px-4" : "justify-center px-2"}`}
           style={{ borderColor: "var(--app-border)" }}
         >
           {isOpen ? (
@@ -125,7 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onToggleOpen}
-                className="p-1.5 rounded-xl transition-colors hover:bg-slate-800/40 text-slate-400 hover:text-white"
+                className="min-w-[44px] min-h-[44px] p-2 rounded-xl transition-colors hover:bg-slate-800/40 text-slate-400 hover:text-white flex items-center justify-center touch-manipulation"
                 title="Collapse Drawer"
               >
                 <ChevronLeft className="w-5 h-5" />
@@ -135,10 +135,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={onToggleOpen}
-              className="w-10 h-10 rounded-2xl bg-[#06B6D4]/10 border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20 flex items-center justify-center transition-all shadow-sm text-[#06B6D4]"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-[#06B6D4]/10 border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20 flex items-center justify-center transition-all shadow-sm text-[#06B6D4] touch-manipulation"
               title="Expand Drawer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-5 h-5" />
             </button>
           )}
         </div>
@@ -180,15 +180,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={() => {
               onNewChat();
-              // Auto close drawer on mobile after starting new chat
-              if (window.innerWidth < 768) {
+              // Auto close drawer on mobile/tablet screens after starting new chat
+              if (window.innerWidth < 1024) {
                 onToggleOpen();
               }
             }}
-            className={`font-semibold shadow-lg transition-all ${
+            className={`font-semibold shadow-lg transition-all min-h-[44px] touch-manipulation ${
               isOpen
-                ? "w-full justify-start px-4 py-3 h-11 rounded-2xl text-xs sm:text-sm bg-[#1E2638] hover:bg-[#28324A] text-white border border-[#2A3650]"
-                : "w-10 h-10 p-0 flex items-center justify-center rounded-2xl bg-[#1E2638] hover:bg-[#28324A] text-white border border-[#2A3650]"
+                ? "w-full justify-start px-4 py-2.5 h-11 rounded-2xl text-xs sm:text-sm bg-[#1E2638] hover:bg-[#28324A] text-white border border-[#2A3650]"
+                : "w-11 h-11 min-w-[44px] min-h-[44px] p-0 flex items-center justify-center rounded-2xl bg-[#1E2638] hover:bg-[#28324A] text-white border border-[#2A3650]"
             }`}
             title="Start New Chat Session"
           >
@@ -255,14 +255,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={session.id}
                   onClick={() => {
                     onSelectSession(session.id);
-                    if (window.innerWidth < 768) {
+                    if (window.innerWidth < 1024) {
                       onToggleOpen();
                     }
                   }}
-                  className={`group relative flex items-center transition-all ${
+                  className={`group relative flex items-center transition-all min-h-[40px] touch-manipulation ${
                     isOpen
                       ? "justify-between px-3 py-2.5 rounded-xl cursor-pointer text-xs font-medium"
-                      : "justify-center w-10 h-10 mx-auto rounded-xl cursor-pointer"
+                      : "justify-center w-11 h-11 min-w-[44px] min-h-[44px] mx-auto rounded-xl cursor-pointer"
                   }`}
                   style={{
                     backgroundColor: isActive ? "var(--app-accent-bg)" : "transparent",
@@ -288,7 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             e.stopPropagation();
                             onExportSession(session.id);
                           }}
-                          className="p-1 text-slate-400 hover:text-cyan-400 rounded transition-colors"
+                          className="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg transition-colors touch-manipulation"
                           title="Export & Share Transcript"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -300,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           e.stopPropagation();
                           onDeleteSession(session.id);
                         }}
-                        className="p-1 text-slate-400 hover:text-rose-400 rounded transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg transition-colors touch-manipulation"
                         title="Delete Session"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -314,23 +314,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Minimal Bottom Drawer Footer (Clear History & Universal Settings) */}
-        <div className={`p-3 border-t ${!isOpen ? "flex flex-col items-center gap-2" : "flex items-center justify-between"}`} style={{ borderColor: "var(--app-border)" }}>
+        <div className={`p-3 border-t shrink-0 ${!isOpen ? "flex flex-col items-center gap-2" : "flex items-center justify-between"}`} style={{ borderColor: "var(--app-border)" }}>
           {isOpen ? (
             <>
               <button
                 type="button"
                 onClick={() => setIsClearModalOpen(true)}
-                className="text-xs text-rose-400/80 hover:text-rose-300 flex items-center gap-1.5 transition-colors font-medium"
+                className="text-xs text-rose-400/80 hover:text-rose-300 flex items-center gap-1.5 transition-colors font-medium min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-rose-950/20 touch-manipulation"
                 title="Clear all conversation history"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
                 <span>Clear History</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => (onOpenSettings ? onOpenSettings() : null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors"
+                className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors flex items-center justify-center touch-manipulation"
                 title="Workspace Settings"
               >
                 <Settings className="w-4 h-4" />
@@ -340,7 +340,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => (onOpenSettings ? onOpenSettings() : null)}
-              className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors border border-slate-800/50"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors border border-slate-800/50 touch-manipulation"
               title="Workspace Settings"
             >
               <Settings className="w-4 h-4" />

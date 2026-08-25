@@ -7,6 +7,7 @@ import { getStoredApiKeys } from "./apiKeyStore";
 import { getExecutionMode } from "./executionStore";
 import { getApiModelId } from "./modelConfig";
 import { streamOpenRouterChat } from "./openRouterClient";
+import { streamGroqChat } from "./groqService";
 import { getEffectiveSystemPrompt } from "./systemPrompt";
 
 export interface GeminiStreamOptions {
@@ -63,6 +64,32 @@ export async function streamGeminiChat({
   signal,
 }: GeminiStreamOptions): Promise<void> {
   const modelId = getApiModelId(model);
+
+  // Check if this is a Groq model
+  const isGroqModel =
+    modelId.startsWith("groq/") ||
+    modelId === "llama-3.3-70b-versatile" ||
+    modelId === "llama-3.1-8b-instant" ||
+    modelId === "mixtral-8x7b-32768";
+
+  if (isGroqModel) {
+    try {
+      await streamGroqChat({
+        messages,
+        model: modelId,
+        systemInstruction,
+        userEmail,
+        onChunk,
+        onComplete,
+        onError,
+        signal,
+      });
+      return;
+    } catch (groqErr: any) {
+      console.warn("[Nexus Router] Groq stream error, falling back to server route:", groqErr);
+    }
+  }
+
   const isExternalModel =
     !modelId.startsWith("gemini") ||
     modelId.includes("gpt") ||
@@ -205,6 +232,12 @@ export async function streamGeminiChat({
         body: JSON.stringify({
           contents,
           systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
+          generationConfig: {
+            temperature: 0.7,
+            thinkingConfig: {
+              thinkingBudget: 0,
+            },
+          },
         }),
         signal,
       });

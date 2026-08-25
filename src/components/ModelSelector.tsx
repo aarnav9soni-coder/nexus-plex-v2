@@ -50,7 +50,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all text-xs font-medium cursor-pointer shadow-sm hover:bg-[#1E2638]/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50"
+        className="flex items-center gap-2 px-3.5 py-2 min-h-[38px] sm:min-h-[40px] rounded-full border transition-all text-xs font-medium cursor-pointer shadow-sm hover:bg-[#1E2638]/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50 touch-manipulation"
         style={{
           backgroundColor: "var(--app-panel)",
           borderColor: "var(--app-border)",
@@ -59,7 +59,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         aria-expanded={isOpen}
         aria-haspopup="true"
       >
-        <Icon className="w-3.5 h-3.5 shrink-0 text-[#06B6D4]" />
+        <Icon className="w-4 h-4 shrink-0 text-[#06B6D4]" />
         <span className="font-semibold tracking-tight truncate max-w-[130px] sm:max-w-[180px]">{currentModel.name}</span>
         <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 text-slate-400 shrink-0 ${isOpen ? "rotate-180" : ""}`} />
       </button>
@@ -107,9 +107,24 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`font-semibold text-xs truncate ${isSelected ? "text-[#06B6D4]" : "text-slate-200"}`}>
-                        {model.name}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={`font-semibold text-xs truncate ${isSelected ? "text-[#06B6D4]" : "text-slate-200"}`}>
+                          {model.name}
+                        </span>
+                        {model.badge && (
+                          <span
+                            className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium whitespace-nowrap ${
+                              model.speed === "Ultra Fast"
+                                ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+                                : model.speed === "Deep Reasoner"
+                                ? "bg-purple-500/15 text-purple-300 border border-purple-500/30"
+                                : "bg-slate-800 text-slate-400 border border-slate-700"
+                            }`}
+                          >
+                            {model.badge}
+                          </span>
+                        )}
+                      </div>
                       {isSelected && <Check className="w-3.5 h-3.5 text-[#06B6D4] shrink-0" />}
                     </div>
                     <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{model.description}</p>

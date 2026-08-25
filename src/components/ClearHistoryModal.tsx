@@ -25,7 +25,7 @@ export function ClearHistoryModal({
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-md p-6 overflow-hidden rounded-3xl border bg-slate-950 text-slate-100 shadow-2xl"
+          className="relative w-full max-w-md md:max-w-xl max-h-[85vh] overflow-y-auto p-6 rounded-3xl border bg-slate-950 text-slate-100 shadow-2xl scrollbar-thin"
           style={{ borderColor: "var(--app-border, rgba(255,255,255,0.1))" }}
         >
           {/* Background Ambient Glow */}

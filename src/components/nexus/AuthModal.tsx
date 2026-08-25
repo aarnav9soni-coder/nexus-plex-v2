@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { ShieldCheck, Mail, Lock, User, Sparkles, Bell, CheckCircle2, Loader2 } from "lucide-react";
+import { Mail, Lock, User, Sparkles, Loader2, UserCheck } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { showSuccess, showError } from "@/utils/toast";
 import { UserProfile } from "@/types/auth";
 import { useGoogleAuth } from "@/hooks/useGoogleAuth";
-import { saveUser } from "@/utils/userStore";
+import { saveUser, createGuestUser } from "@/utils/userStore";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -66,6 +66,13 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModalProps) {
     });
   };
 
+  const handleGuestSession = () => {
+    const guest = createGuestUser();
+    saveUser(guest);
+    onLoginSuccess(guest as any);
+    showSuccess("Entered as Guest (Preview Session)");
+    onClose();
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -83,7 +90,7 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModalProps) {
           type="button"
           disabled={isLoading}
           onClick={handleGoogleOneClick}
-          className="w-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold h-11 rounded-2xl flex items-center justify-center gap-2.5 shadow-md disabled:opacity-80"
+          className="w-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold h-11 rounded-2xl flex items-center justify-center gap-2.5 shadow-md disabled:opacity-80 cursor-pointer"
         >
           {isLoading ? (
             <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
@@ -107,8 +114,18 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModalProps) {
               />
             </svg>
           )}
-          <span>{isLoading ? "Authenticating with Google..." : "Continue with Google"}</span>
+          <span>{isLoading ? "Connecting with Google..." : "Continue with Google"}</span>
         </Button>
+
+        {/* GUEST / PREVIEW OPTION */}
+        <button
+          type="button"
+          onClick={handleGuestSession}
+          className="w-full text-xs text-slate-400 hover:text-white py-1 flex items-center justify-center gap-1.5 transition-colors font-medium cursor-pointer"
+        >
+          <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
+          <span>Continue as Guest (Preview Session)</span>
+        </button>
 
         <div className="relative flex items-center justify-center">
           <div className="border-t border-slate-800 w-full" />

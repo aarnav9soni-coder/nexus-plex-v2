@@ -66,7 +66,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             {sessionTitle}
           </h2>
           <span
-            className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border truncate"
+            className="hidden lg:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border truncate"
             style={{
               backgroundColor: "var(--app-bg)",
               borderColor: "var(--app-border)",

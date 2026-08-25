@@ -1,6 +1,6 @@
 {
   "name": "plex",
-  "description": "Imported from GitHub: aarnav9soni-coder/nexusssssssssssssssss",
+  "description": "Nexus Plex AI Assistant with multi-model routing, live voice dictation, file attachments, and clean ChatGPT/Gemini mobile-first interface",
   "requestFramePermissions": [
     "microphone",
     "camera"

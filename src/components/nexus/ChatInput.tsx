@@ -131,18 +131,6 @@ export function ChatInput({
     }
   }, [currentUser?.email, startListening]);
 
-  const toggleVoice = useCallback(async () => {
-    if (isListening) {
-      await handleVoiceDone();
-    } else {
-      if (permissionGranted === false || permissionGranted === null) {
-        setIsMicModalOpen(true);
-      } else {
-        await startVoiceDictation();
-      }
-    }
-  }, [isListening, permissionGranted, startVoiceDictation]);
-
   // Mode A: Stop recording, populate transcribed text into input prompt for editing, no auto-send
   const handleVoiceDone = useCallback(async () => {
     const finalSpeechPrompt = await stopListening();
@@ -159,6 +147,18 @@ export function ChatInput({
       }
     }, 60);
   }, [stopListening, transcript, interimTranscript]);
+
+  const toggleVoice = useCallback(async () => {
+    if (isListening) {
+      await handleVoiceDone();
+    } else {
+      if (permissionGranted === false || permissionGranted === null) {
+        setIsMicModalOpen(true);
+      } else {
+        await startVoiceDictation();
+      }
+    }
+  }, [isListening, permissionGranted, startVoiceDictation, handleVoiceDone]);
 
   // Mode B: Stop recording immediately and send prompt directly to AI
   const handleVoiceSubmit = useCallback(async () => {
@@ -399,12 +399,12 @@ export function ChatInput({
                   <Paperclip className="w-4 h-4" />
                 </Button>
 
-                {/* Direct Camera Button */}
+                {/* Direct Camera Button (Mobile Only) */}
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-cyan-400 hover:text-white hover:bg-cyan-950/60 rounded-xl shrink-0"
+                  className="md:hidden h-8 w-8 text-cyan-400 hover:text-white hover:bg-cyan-950/60 rounded-xl shrink-0"
                   onClick={() => {
                     if (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)) {
                       nativeCameraInputRef.current?.click();
