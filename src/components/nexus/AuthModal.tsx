@@ -117,16 +117,6 @@ export function AuthModal({ isOpen, onClose, onLoginSuccess }: AuthModalProps) {
           <span>{isLoading ? "Connecting with Google..." : "Continue with Google"}</span>
         </Button>
 
-        {/* GUEST / PREVIEW OPTION */}
-        <button
-          type="button"
-          onClick={handleGuestSession}
-          className="w-full text-xs text-slate-400 hover:text-white py-1 flex items-center justify-center gap-1.5 transition-colors font-medium cursor-pointer"
-        >
-          <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
-          <span>Continue as Guest (Preview Session)</span>
-        </button>
-
         <div className="relative flex items-center justify-center">
           <div className="border-t border-slate-800 w-full" />
           <span className="bg-slate-950 px-3 text-[10px] text-slate-500 font-bold uppercase tracking-wider">

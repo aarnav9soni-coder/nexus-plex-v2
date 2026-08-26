@@ -23,7 +23,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import firebaseConfigJson from "../../firebase-applet-config.json";
-import { UserProfile, saveUser, createGuestUser } from "@/utils/userStore";
+import { UserProfile, saveUser, createGuestUser, NEXUS_USER_NAME_KEY } from "@/utils/userStore";
 import { ChatMessageData } from "@/utils/GeminiClient";
 import { ChatSession } from "@/components/Sidebar";
 
@@ -61,10 +61,30 @@ googleAuthProvider.setCustomParameters({
  */
 export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): UserProfile {
   const email = (fbUser.email || `user_${fbUser.uid.slice(0, 8)}@workspace.ai`).toLowerCase().trim();
-  const name = fbUser.displayName || email.split("@")[0] || "Firebase User";
+  
+  // Extract display name or provider display name
+  let rawName = fbUser.displayName;
+  if (!rawName && fbUser.providerData && fbUser.providerData.length > 0) {
+    rawName = fbUser.providerData[0]?.displayName || "";
+  }
+  if (!rawName) {
+    const emailPrefix = email.split("@")[0] || "";
+    // Clean email prefix into a capitalized name e.g. "aarnav.soni" -> "Aarnav"
+    const cleaned = emailPrefix.replace(/[._-].*$/, "").replace(/[0-9]/g, "");
+    rawName = cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Friend";
+  }
+
+  const name = rawName.trim();
   const avatar =
     fbUser.photoURL ||
     `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(email || name)}`;
+
+  // Automatically persist preferred name for the AI system prompt if not manually overridden
+  try {
+    if (typeof window !== "undefined" && name) {
+      localStorage.setItem(NEXUS_USER_NAME_KEY, name);
+    }
+  } catch (_) {}
 
   return {
     id: fbUser.uid,
@@ -83,7 +103,11 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
 /**
  * Initiate Google Sign-In with Firebase Auth via Popup
  */
-export async function signInWithGoogle(): Promise<{ user: UserProfile | null; error: Error | null }> {
+export async function signInWithGoogle(): Promise<{
+  user: UserProfile | null;
+  error: Error | null;
+  isUnauthorizedDomain?: boolean;
+}> {
   try {
     const result = await signInWithPopup(auth, googleAuthProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -111,8 +135,25 @@ export async function signInWithGoogle(): Promise<{ user: UserProfile | null; er
 
     return { user: profile, error: null };
   } catch (err: any) {
-    console.error("[Firebase Auth] Google Sign-In Error:", err);
-    return { user: null, error: err instanceof Error ? err : new Error(String(err)) };
+    const errCode = err?.code || "";
+    const errMsg = err?.message || String(err);
+    const isUnauthorizedDomain =
+      errCode === "auth/unauthorized-domain" ||
+      errMsg.includes("unauthorized-domain") ||
+      errMsg.includes("unauthorized domain") ||
+      errMsg.includes("auth/operation-not-allowed");
+
+    console.warn("[Firebase Auth] Google Sign-In caught error:", {
+      code: errCode,
+      message: errMsg,
+      isUnauthorizedDomain,
+    });
+
+    return {
+      user: null,
+      error: err instanceof Error ? err : new Error(errMsg),
+      isUnauthorizedDomain,
+    };
   }
 }
 
@@ -151,6 +192,9 @@ export async function saveUserProfileToFirestore(profile: UserProfile): Promise<
     if (profile.openRouterApiKey) payload.openRouterApiKey = profile.openRouterApiKey;
     if (profile.anthropicApiKey) payload.anthropicApiKey = profile.anthropicApiKey;
     if (profile.xaiApiKey) payload.xaiApiKey = profile.xaiApiKey;
+    if (profile.mistralApiKey) payload.mistralApiKey = profile.mistralApiKey;
+    if (profile.deepSeekApiKey) payload.deepSeekApiKey = profile.deepSeekApiKey;
+    if (profile.selectedProvider) payload.selectedProvider = profile.selectedProvider;
     if (profile.keyStatuses) payload.keyStatuses = profile.keyStatuses;
 
     await setDoc(userRef, payload, { merge: true });
@@ -181,6 +225,8 @@ export async function saveUserApiKeysToFirestore(
     if (apiKeys.openrouter !== undefined) payload.openRouterApiKey = apiKeys.openrouter;
     if (apiKeys.anthropic !== undefined) payload.anthropicApiKey = apiKeys.anthropic;
     if (apiKeys.xai !== undefined) payload.xaiApiKey = apiKeys.xai;
+    if (apiKeys.mistral !== undefined) payload.mistralApiKey = apiKeys.mistral;
+    if (apiKeys.deepseek !== undefined) payload.deepSeekApiKey = apiKeys.deepseek;
     if (statuses) payload.keyStatuses = statuses;
 
     await setDoc(userRef, payload, { merge: true });
@@ -204,6 +250,33 @@ export async function getUserProfileFromFirestore(userId: string): Promise<UserP
     console.warn("[Firestore] Failed to get user profile:", err);
   }
   return null;
+}
+
+/**
+ * Convenience helper to fetch only API keys from Firestore for a given user
+ */
+export async function getUserApiKeysFromFirestore(userId: string): Promise<Record<string, string> | null> {
+  try {
+    if (!userId || userId.startsWith("usr_guest_")) return null;
+    const profile = await getUserProfileFromFirestore(userId);
+    if (!profile) return null;
+    const keys: Record<string, string> = {};
+    if (profile.geminiApiKey) keys.gemini = profile.geminiApiKey;
+    if (profile.openAiApiKey) keys.openai = profile.openAiApiKey;
+    if (profile.groqApiKey) keys.groq = profile.groqApiKey;
+    if (profile.openRouterApiKey) keys.openrouter = profile.openRouterApiKey;
+    if (profile.anthropicApiKey) keys.anthropic = profile.anthropicApiKey;
+    if (profile.xaiApiKey) keys.xai = profile.xaiApiKey;
+    if (profile.mistralApiKey) keys.mistral = profile.mistralApiKey;
+    if (profile.deepSeekApiKey) keys.deepseek = profile.deepSeekApiKey;
+    if (profile.apiKeys) {
+      Object.assign(keys, profile.apiKeys);
+    }
+    return keys;
+  } catch (err) {
+    console.warn("[Firestore] Failed to get API keys from Firestore:", err);
+    return null;
+  }
 }
 
 /**

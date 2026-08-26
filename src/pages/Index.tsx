@@ -46,6 +46,7 @@ import { CapabilitiesModal } from "@/components/CapabilitiesModal";
 import { ExportModal } from "@/components/ExportModal";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NexusWorkspaceToolsModal } from "@/components/NexusWorkspaceToolsModal";
+import { FallbackApiKeyModal } from "@/components/FallbackApiKeyModal";
 import { initGeoWeather } from "@/utils/geoWeatherService";
 import { Cpu, Sparkles, Menu, Zap, Settings, Key, Radio, LogOut, User, Plus, Compass } from "lucide-react";
 
@@ -58,6 +59,11 @@ export default function Index() {
   const [activeSessionId, setActiveSessionId] = useState<string>("");
   const [messagesMap, setMessagesMap] = useState<Record<string, ChatMessageData[]>>({});
   const [selectedModel, setSelectedModel] = useState<string>("gemini-3.7-flash");
+  const selectedModelRef = useRef<string>(selectedModel);
+  useEffect(() => {
+    selectedModelRef.current = selectedModel;
+  }, [selectedModel]);
+
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   // Default to compact icon bar on tablets/small laptops, open on large screens (xl: 1280px+)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
@@ -72,10 +78,30 @@ export default function Index() {
   const [isCapabilitiesOpen, setIsCapabilitiesOpen] = useState<boolean>(false);
   const [exportSessionId, setExportSessionId] = useState<string | null>(null);
 
+  // Automatic Fallback Key Pop-up & Prompt Retry State
+  const [isFallbackKeyModalOpen, setIsFallbackKeyModalOpen] = useState<boolean>(false);
+  const [fallbackProvider, setFallbackProvider] = useState<"gemini" | "openai" | "groq" | "openrouter" | "anthropic" | "xai">("gemini");
+  const [pendingFailedPrompt, setPendingFailedPrompt] = useState<{
+    prompt: string;
+    files?: Array<{ name: string; type: string; dataUrl: string; textContent?: string }>;
+    targetSessionId?: string;
+    aiMsgId?: string;
+  } | null>(null);
+
   // User Auth State
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [showProfileMenu, setShowProfileMenu] = useState<boolean>(false);
+
+  // Pending prompt to execute automatically once user signs in
+  const [pendingAuthPrompt, setPendingAuthPrompt] = useState<{
+    text: string;
+    files?: Array<{ name: string; type: string; dataUrl: string; textContent?: string }>;
+  } | null>(null);
+  const pendingAuthPromptRef = useRef<{
+    text: string;
+    files?: Array<{ name: string; type: string; dataUrl: string; textContent?: string }>;
+  } | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -85,19 +111,35 @@ export default function Index() {
     return `workspace_user_${sanitized}`;
   };
 
-  // Load saved user & theme on mount
+  // Function to execute pending prompt after authentication completes
+  const executePendingPromptRef = useRef<(userProfile?: UserProfile) => void>(() => {});
+  executePendingPromptRef.current = (userProfile?: UserProfile) => {
+    const pending = pendingAuthPromptRef.current;
+    if (pending) {
+      pendingAuthPromptRef.current = null;
+      setPendingAuthPrompt(null);
+      if (userProfile?.name) {
+        showSuccess(`Welcome, ${userProfile.name}! Sending your prompt now...`);
+      }
+      setTimeout(() => {
+        handleSendMessage(pending.text, pending.files, userProfile);
+      }, 100);
+    }
+  };
+  const executePendingPrompt = (userProfile?: UserProfile) => {
+    executePendingPromptRef.current(userProfile);
+  };
+
+  // Load saved user & theme on mount (Direct frictionless landing without blocking modals)
   useEffect(() => {
     applyTheme(getStoredTheme());
     try {
       const savedUser = getStoredUser();
       if (savedUser) {
         setUser(savedUser);
-      } else {
-        setIsAuthModalOpen(true);
       }
     } catch (err) {
       console.error("Failed to load user auth:", err);
-      setIsAuthModalOpen(true);
     }
 
     // Set up Firebase Auth state listener
@@ -149,19 +191,24 @@ export default function Index() {
         setUser(profile);
         setIsAuthModalOpen(false);
 
-        // Prompt setup flow if user has no API keys configured
-        if (!hasAnyApiKey) {
-          setIsSettingsOpen(true);
-        }
+        // Execute pending prompt if user just completed sign in
+        executePendingPrompt(profile);
       } else {
         const current = getStoredUser();
-        if (current && current.authProvider !== "guest") {
+        if (current && current.authProvider === "google") {
           setUser(null);
           purgeAllUserDataAndLocalState();
-          setIsAuthModalOpen(true);
         }
       }
     });
+
+    const handleFallbackFailedEvent = (e: any) => {
+      const detail = e.detail;
+      const curModel = selectedModelRef.current || "gemini-3.7-flash";
+      const prov = detail?.provider || (curModel.startsWith("groq") ? "groq" : curModel.startsWith("open") ? "openrouter" : "gemini");
+      setFallbackProvider(prov);
+      setIsFallbackKeyModalOpen(true);
+    };
 
     const handleUserAuthChange = (e: any) => {
       if (e.detail?.user !== undefined) {
@@ -181,10 +228,12 @@ export default function Index() {
     // Trigger background Geolocation & live weather detection
     initGeoWeather().catch((err) => console.log("[GeoWeather] Initial request:", err));
 
+    window.addEventListener("nexus-fallback-key-failed" as any, handleFallbackFailedEvent);
     window.addEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
     window.addEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     return () => {
       unsubscribeAuth();
+      window.removeEventListener("nexus-fallback-key-failed" as any, handleFallbackFailedEvent);
       window.removeEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
       window.removeEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     };
@@ -347,10 +396,13 @@ export default function Index() {
     setUser(updatedProfile);
     saveUser(updatedProfile);
     setIsAuthModalOpen(false);
-    showSuccess(`Authenticated as ${updatedProfile.name} (${updatedProfile.email})`);
+    showSuccess(`Welcome, ${updatedProfile.name}!`);
 
-    // Prompt user if no API key is saved in Firestore/profile
-    if (updatedProfile.authProvider !== "guest" && !hasAnyApiKey) {
+    // Dispatch pending prompt if one was waiting for login
+    executePendingPrompt(updatedProfile);
+
+    // Prompt Google authenticated users if no API key is saved in Firestore/profile
+    if (updatedProfile.authProvider === "google" && !hasAnyApiKey && !pendingAuthPromptRef.current) {
       setIsSettingsOpen(true);
     }
   };
@@ -369,7 +421,7 @@ export default function Index() {
     setMessagesMap({});
     setActiveSessionId("");
     setShowProfileMenu(false);
-    setIsAuthModalOpen(true);
+    setIsAuthModalOpen(false);
     showSuccess(`Signed out from ${currentEmail || "account"}. Local keys purged.`);
   };
 
@@ -579,6 +631,31 @@ export default function Index() {
           regenChunkBuffer = "";
           setIsGenerating(false);
           abortControllerRef.current = null;
+
+          if (
+            errMsg.includes("default server key is currently unavailable") ||
+            errMsg.includes("rate-limited") ||
+            errMsg.includes("Fallback") ||
+            errMsg.includes("API key")
+          ) {
+            const lastUserMsg = updatedHistory.slice().reverse().find((m) => m.sender === "user");
+            if (lastUserMsg) {
+              setPendingFailedPrompt({
+                prompt: lastUserMsg.text,
+                files: lastUserMsg.files,
+                targetSessionId: targetSessId,
+                aiMsgId,
+              });
+              const prov = selectedModel.startsWith("groq")
+                ? "groq"
+                : selectedModel.startsWith("open")
+                ? "openrouter"
+                : "gemini";
+              setFallbackProvider(prov);
+              setIsFallbackKeyModalOpen(true);
+            }
+          }
+
           showError(errMsg);
           setMessagesMap((prev) => {
             const sMsgs = prev[targetSessId] || [];
@@ -619,8 +696,18 @@ export default function Index() {
   // Send message and handle media generators or LLM streaming
   const handleSendMessage = async (
     userText: string,
-    attachedFiles: Array<{ name: string; type: string; dataUrl: string; textContent?: string }> = []
+    attachedFiles: Array<{ name: string; type: string; dataUrl: string; textContent?: string }> = [],
+    overrideUser?: UserProfile
   ) => {
+    // Intercept prompt submission if user is unauthenticated
+    const activeAuthUser = overrideUser || user;
+    if (!activeAuthUser || !activeAuthUser.id || activeAuthUser.authProvider === "guest") {
+      pendingAuthPromptRef.current = { text: userText, files: attachedFiles };
+      setPendingAuthPrompt({ text: userText, files: attachedFiles });
+      setIsAuthModalOpen(true);
+      return;
+    }
+
     let targetSessionId = activeSessionId;
     if (!targetSessionId) {
       const newId = `session_${Date.now()}`;
@@ -1081,6 +1168,31 @@ export default function Index() {
         sendChunkBuffer = "";
         setIsGenerating(false);
         abortControllerRef.current = null;
+
+        if (
+          errMsg.includes("default server key is currently unavailable") ||
+          errMsg.includes("rate-limited") ||
+          errMsg.includes("Fallback") ||
+          errMsg.includes("API key") ||
+          errMsg.includes("FALLBACK_KEY")
+        ) {
+          setPendingFailedPrompt({
+            prompt: userText,
+            files: attachedFiles,
+            targetSessionId,
+            aiMsgId,
+          });
+          const prov = selectedModel.startsWith("groq")
+            ? "groq"
+            : selectedModel.startsWith("open")
+            ? "openrouter"
+            : selectedModel.startsWith("claude") || selectedModel.startsWith("anthropic")
+            ? "openrouter"
+            : "gemini";
+          setFallbackProvider(prov);
+          setIsFallbackKeyModalOpen(true);
+        }
+
         showError(errMsg);
         setMessagesMap((prev) => {
           const sessionMsgs = prev[targetSessionId] || [];
@@ -1110,6 +1222,19 @@ export default function Index() {
     }
   };
 
+  // Immediate retry handler when user saves personal key in the fallback modal
+  const handleKeySavedAndRetry = async (savedKey: string, provider: string) => {
+    if (pendingFailedPrompt) {
+      const { prompt, files } = pendingFailedPrompt;
+      setPendingFailedPrompt(null);
+      showSuccess(`Saved personal ${provider.toUpperCase()} key to Firestore! Retrying your prompt now...`);
+      // Small timeout tick to ensure React state and local storage cache are loaded
+      setTimeout(() => {
+        handleSendMessage(prompt, files);
+      }, 100);
+    }
+  };
+
   const currentMessages = messagesMap[activeSessionId] || [];
 
   return (
@@ -1117,11 +1242,17 @@ export default function Index() {
       className="flex h-screen h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
       style={{ backgroundColor: "var(--app-bg)", color: "var(--app-text)" }}
     >
-      {/* Auth Modal Barrier */}
+      {/* Prompt-Triggered Google Sign-In Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setPendingAuthPrompt(null);
+          pendingAuthPromptRef.current = null;
+        }}
         onLogin={handleLogin}
         brandName={BRAND_NAME}
+        pendingPromptText={pendingAuthPrompt?.text || ""}
       />
 
       {/* Gemini Live Voice Mode Modal */}
@@ -1205,7 +1336,7 @@ export default function Index() {
                 sessionTitle={sessions.find((s) => s.id === activeSessionId)?.title || "Active Workspace Chat"}
                 selectedModel={selectedModel}
                 userEmail={user?.email}
-                userName={user?.name || "Aarnav"}
+                userName={user?.name || ""}
                 onRegenerateMessage={handleRegenerateMessage}
                 onDeleteMessage={handleDeleteSingleMessage}
                 onClearChat={() => {
@@ -1231,6 +1362,7 @@ export default function Index() {
             selectedModel={selectedModel}
             onSelectModel={setSelectedModel}
             onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
+            onOpenWorkspaceTools={() => setIsWorkspaceToolsOpen(true)}
             user={user}
             onOpenAuth={() => setIsAuthModalOpen(true)}
             onOpenSettings={() => setIsSettingsOpen(true)}
@@ -1256,6 +1388,17 @@ export default function Index() {
         brandName={BRAND_NAME}
         userEmail={user?.email}
         userId={user?.id}
+      />
+
+      {/* Automatic Fallback Key Pop-up Modal */}
+      <FallbackApiKeyModal
+        isOpen={isFallbackKeyModalOpen}
+        onClose={() => setIsFallbackKeyModalOpen(false)}
+        provider={fallbackProvider}
+        failedPromptText={pendingFailedPrompt?.prompt}
+        onKeySavedAndRetry={handleKeySavedAndRetry}
+        userId={user?.id}
+        userEmail={user?.email}
       />
 
       {/* Zero-Auth Cross-Account Export Modal */}

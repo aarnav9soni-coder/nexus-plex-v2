@@ -169,18 +169,49 @@ export function getIdentityResponse(): string {
 
 import { getGeoWeatherPromptContext } from "./geoWeatherService";
 
+import { getStoredUserName } from "./userStore";
+
+/**
+ * Retrieves active user display name from storage or parameter
+ */
+export function getActiveUserName(fallbackName?: string): string {
+  if (fallbackName && fallbackName.trim() && fallbackName.trim() !== "Guest Workspace User") {
+    return fallbackName.trim();
+  }
+  try {
+    const stored = getStoredUserName();
+    if (stored && stored.trim() && stored.trim() !== "Guest Workspace User") {
+      return stored.trim();
+    }
+  } catch (_) {}
+  return "";
+}
+
 /**
  * Constructs the effective system prompt injecting dynamic temporal context,
- * live geolocation/weather, Google Workspace tools, task instructions, and anti-hallucination rules.
+ * user name persona directives, live geolocation/weather, Google Workspace tools, and task instructions.
  */
 export function getEffectiveSystemPrompt(
   customPrompt?: string,
-  userTimezone?: string
+  userTimezone?: string,
+  userNameParam?: string
 ): string {
   const temporal = getUserTemporalContext(userTimezone);
   const geoWeatherContext = getGeoWeatherPromptContext();
+  const userName = getActiveUserName(userNameParam);
 
   const sections: string[] = [temporal.formattedContext];
+
+  if (userName) {
+    sections.push(
+      `# USER IDENTITY & NAME INTEGRATION DIRECTIVE:\n` +
+      `- User's Preferred Name: "${userName}"\n` +
+      `- Natural Name Usage & First Greeting Rules:\n` +
+      `  1. When ${userName} greets you for the first time in a new session (e.g., "hi", "hello", "good morning"), warmly acknowledge them by name (e.g., "Hello ${userName}!" or "Good morning, ${userName}!") and concisely highlight what you can build or assist with today (Slide Deck Presentations, Code & Architecture, Visual Artwork, Executive Briefs, Deep Reasoning, or Live Weather).\n` +
+      `  2. In regular responses, address ${userName} organically where contextually natural, without repetitive robotic pleasantries.\n` +
+      `  3. For direct technical questions, coding tasks, or analytical commands, dive straight into the code or solution with precision.`
+    );
+  }
 
   if (geoWeatherContext) {
     sections.push(geoWeatherContext);
@@ -201,6 +232,7 @@ export const SYSTEM_PROMPTS = {
   byok: `${BASE_SYSTEM_PERSONA}\n\n# BYOK MODE:\n- Strict user key execution with full Nexus Plex personality dynamics.`,
   getEffectiveSystemPrompt,
   getUserTemporalContext,
+  getActiveUserName,
   isIdentityQuestion,
   getIdentityResponse,
 };

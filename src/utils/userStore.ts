@@ -4,6 +4,8 @@ export interface UserApiKeys {
   anthropic?: string;
   xai?: string;
   groq?: string;
+  mistral?: string;
+  deepseek?: string;
   openrouter?: string;
 }
 
@@ -13,7 +15,7 @@ export interface UserProfile {
   email: string;
   avatar: string;
   token?: string;
-  authProvider?: "google" | "email" | "guest";
+  authProvider?: "google" | "email" | "local" | "guest";
   notificationsEnabled?: boolean;
   createdAt?: string;
   geminiApiKey?: string;
@@ -22,6 +24,9 @@ export interface UserProfile {
   openRouterApiKey?: string;
   anthropicApiKey?: string;
   xaiApiKey?: string;
+  mistralApiKey?: string;
+  deepSeekApiKey?: string;
+  selectedProvider?: string;
   apiKeys?: UserApiKeys;
   keyStatuses?: Record<string, string>;
   updatedAt?: string;
@@ -29,6 +34,33 @@ export interface UserProfile {
 
 export const NEXUS_AUTH_USER_KEY = "nexus_plex_auth_user";
 export const LEGACY_AUTH_KEY = "ai_workspace_user_auth";
+export const NEXUS_USER_NAME_KEY = "nexus_user_display_name";
+
+export function getStoredUserName(): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const directName = localStorage.getItem(NEXUS_USER_NAME_KEY);
+    if (directName && directName.trim()) return directName.trim();
+    const user = getStoredUser();
+    if (user?.name && user.name.trim()) return user.name.trim();
+  } catch (_) {}
+  return null;
+}
+
+export function createLocalUser(preferredName: string): UserProfile {
+  const trimmed = preferredName.trim() || "Friend";
+  const sanitized = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "_");
+  const id = `usr_local_${Date.now()}`;
+  return {
+    id,
+    name: trimmed,
+    email: `${sanitized || "user"}@nexus.local`,
+    avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(trimmed)}`,
+    authProvider: "local",
+    notificationsEnabled: true,
+    createdAt: new Date().toLocaleDateString(),
+  };
+}
 
 export function getStoredUser(): UserProfile | null {
   try {

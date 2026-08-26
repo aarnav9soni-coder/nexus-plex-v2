@@ -32,6 +32,14 @@ import {
   Check,
   ChevronDown,
   Info,
+  Layout,
+  Code2,
+  Wand2,
+  Music,
+  Brain,
+  CloudSun,
+  Layers,
+  Terminal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -63,6 +71,90 @@ export interface AttachedFile {
   textContent?: string;
 }
 
+export interface SlashCommand {
+  command: string;
+  name: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+  color: string;
+  prefix: string;
+}
+
+export const SLASH_COMMANDS: SlashCommand[] = [
+  {
+    command: "/brief",
+    name: "Executive Brief",
+    description: "Generate structured executive summaries, key takeaways, and action items",
+    icon: FileText,
+    color: "text-amber-400 bg-amber-500/10 border-amber-500/30",
+    prefix: "Draft a comprehensive executive brief on: ",
+  },
+  {
+    command: "/ppt",
+    name: "Slide Deck Preview",
+    description: "Create an interactive presentation deck with slide controls & visual notes",
+    icon: Layout,
+    color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/30",
+    prefix: "/ppt Create a presentation on: ",
+  },
+  {
+    command: "/weather",
+    name: "Check Local Weather",
+    description: "Inspect live temperature, atmospheric forecast, humidity, and weather radar",
+    icon: CloudSun,
+    color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/30",
+    prefix: "Check current local weather and forecast for: ",
+  },
+  {
+    command: "/code",
+    name: "Code & Architecture",
+    description: "Write, review, or debug web application code with live syntax formatting",
+    icon: Code2,
+    color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+    prefix: "Write clean React & TypeScript code for: ",
+  },
+  {
+    command: "/vision",
+    name: "Vision & Artwork",
+    description: "Synthesize high-fidelity visual artwork, diagrams, and digital graphics",
+    icon: Wand2,
+    color: "text-purple-400 bg-purple-500/10 border-purple-500/30",
+    prefix: "/vision ",
+  },
+  {
+    command: "/music",
+    name: "Compose Audio & Beats",
+    description: "Generate synthwave background tracks and ambient instrumental audio",
+    icon: Music,
+    color: "text-rose-400 bg-rose-500/10 border-rose-500/30",
+    prefix: "/music ",
+  },
+  {
+    command: "/reason",
+    name: "Live Deep Reasoning",
+    description: "Execute deep chain-of-thought analysis and system architecture reasoning",
+    icon: Brain,
+    color: "text-pink-400 bg-pink-500/10 border-pink-500/30",
+    prefix: "/reason ",
+  },
+  {
+    command: "/voice",
+    name: "Nexus Live Voice",
+    description: "Start real-time hands-free conversational voice mode",
+    icon: Radio,
+    color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/30",
+    prefix: "__voice__",
+  },
+  {
+    command: "/workspace",
+    name: "Google Workspace Tools",
+    description: "Open integrated Google Docs, Sheets, Slides, Calendar, and Gmail",
+    icon: Layers,
+    color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
+    prefix: "__workspace__",
+  },
+];
+
 export interface ChatInputProps {
   onSendMessage: (text: string, files: AttachedFile[]) => void;
   isGenerating: boolean;
@@ -70,6 +162,7 @@ export interface ChatInputProps {
   selectedModel: string;
   onSelectModel: (model: string) => void;
   onOpenLiveVoice?: () => void;
+  onOpenWorkspaceTools?: () => void;
   user?: UserProfile | null;
   onOpenAuth?: () => void;
   onOpenSettings?: () => void;
@@ -83,6 +176,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   selectedModel,
   onSelectModel,
   onOpenLiveVoice,
+  onOpenWorkspaceTools,
   user,
   onOpenAuth,
   onOpenSettings,
@@ -93,6 +187,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [executionMode, setExecModeState] = useState<ExecutionMode>(getExecutionMode);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(user || getStoredUser());
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [highlightedSlashIndex, setHighlightedSlashIndex] = useState(0);
 
   // Multilingual Speech Recognition State
   const [selectedLang, setSelectedLang] = useState<string>(getInitialSpeechLanguage);
@@ -105,10 +200,30 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const langPickerRef = useRef<HTMLDivElement>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
 
   // Track the base text present in inputPrompt when the user hits the mic
   const basePromptRef = useRef<string>("");
   const currentLangInfo = useMemo(() => getLanguageInfo(selectedLang), [selectedLang]);
+
+  // Compute filtered slash commands
+  const isSlashActive = inputPrompt.startsWith("/") && !inputPrompt.includes("\n") && inputPrompt.length <= 25;
+  const slashQuery = inputPrompt.startsWith("/") ? inputPrompt.slice(1).toLowerCase().trim() : "";
+
+  const filteredSlashCommands = useMemo(() => {
+    if (!isSlashActive) return [];
+    if (!slashQuery) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (cmd) =>
+        cmd.command.toLowerCase().includes(slashQuery) ||
+        cmd.name.toLowerCase().includes(slashQuery) ||
+        cmd.description.toLowerCase().includes(slashQuery)
+    );
+  }, [isSlashActive, slashQuery]);
+
+  useEffect(() => {
+    setHighlightedSlashIndex(0);
+  }, [filteredSlashCommands.length]);
 
   useEffect(() => {
     if (user) {
@@ -351,7 +466,55 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     }
   };
 
+  const handleApplySlashCommand = (cmd: SlashCommand) => {
+    if (cmd.prefix === "__voice__") {
+      setInputPrompt("");
+      onOpenLiveVoice?.();
+      return;
+    }
+    if (cmd.prefix === "__workspace__") {
+      setInputPrompt("");
+      onOpenWorkspaceTools?.();
+      return;
+    }
+
+    const nextText = cmd.prefix;
+    setInputPrompt(nextText);
+    setTimeout(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextText.length, nextText.length);
+      }
+    }, 20);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isSlashActive && filteredSlashCommands.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHighlightedSlashIndex((prev) => (prev + 1) % filteredSlashCommands.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setHighlightedSlashIndex((prev) => (prev - 1 + filteredSlashCommands.length) % filteredSlashCommands.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && inputPrompt.trim().length <= 15)) {
+        e.preventDefault();
+        const selected = filteredSlashCommands[highlightedSlashIndex] || filteredSlashCommands[0];
+        if (selected) {
+          handleApplySlashCommand(selected);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setInputPrompt("");
+        return;
+      }
+    }
+
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -473,6 +636,73 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   <Square className="w-2.5 h-2.5 fill-slate-950" />
                   <span>Done</span>
                 </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Interactive Slash Commands Menu Popup */}
+        <AnimatePresence>
+          {isSlashActive && filteredSlashCommands.length > 0 && (
+            <motion.div
+              ref={slashMenuRef}
+              initial={{ opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.98 }}
+              transition={{ duration: 0.15 }}
+              className="bg-[#111622]/95 border border-[#1E2638] rounded-2xl shadow-2xl backdrop-blur-2xl p-2 z-40 max-h-64 overflow-y-auto scrollbar-thin flex flex-col gap-1"
+            >
+              <div className="flex items-center justify-between px-2.5 py-1 text-[11px] font-bold text-slate-400 border-b border-[#1E2638]">
+                <div className="flex items-center gap-1.5 text-cyan-400">
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>Interactive Commands & Features</span>
+                </div>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  ↑↓ Navigate • ↵ or Tab Select
+                </span>
+              </div>
+              <div className="space-y-0.5 pt-1">
+                {filteredSlashCommands.map((cmd, idx) => {
+                  const isSelected = idx === highlightedSlashIndex;
+                  const Icon = cmd.icon;
+                  return (
+                    <button
+                      key={cmd.command}
+                      type="button"
+                      onMouseEnter={() => setHighlightedSlashIndex(idx)}
+                      onClick={() => handleApplySlashCommand(cmd)}
+                      className={`flex items-center gap-3 w-full px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer touch-manipulation ${
+                        isSelected
+                          ? "bg-slate-800/90 border border-cyan-500/30 text-white shadow-sm"
+                          : "hover:bg-slate-800/50 text-slate-300 border border-transparent"
+                      }`}
+                    >
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${cmd.color}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-white">
+                            {cmd.name}
+                          </span>
+                          <span className="font-mono text-[11px] text-cyan-400 font-semibold">
+                            {cmd.command}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {cmd.description}
+                        </p>
+                      </div>
+                      {isSelected && (
+                        <div className="text-[10px] text-cyan-400 font-mono bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-500/20 shrink-0">
+                          ↵ Select
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </motion.div>
           )}

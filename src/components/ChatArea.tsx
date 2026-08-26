@@ -27,6 +27,7 @@ import {
   Volume2,
   VolumeX,
   ArrowDown,
+  CloudSun,
 } from "lucide-react";
 import { CodeBlock } from "./CodeBlock";
 import { ChatMessageData } from "@/utils/GeminiClient";
@@ -35,6 +36,7 @@ import { VideoPlayerCard, AudioPlayerCard, ImageArtCard } from "./MediaGenerator
 import { sanitizeResponseText } from "@/utils/textSanitizer";
 import { ChatHeader } from "./ChatHeader";
 import { showSuccess, showError } from "@/utils/toast";
+import { getModelConfig } from "@/utils/modelConfig";
 
 export function GenerationIndicatorBadge({
   commandType,
@@ -250,13 +252,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   sessionTitle = "Active Agent Workspace",
   selectedModel = "gemini-3.7-flash",
   userEmail,
-  userName = "Aarnav",
+  userName,
   onClearChat,
   onRegenerateMessage,
   onDeleteMessage,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const derivedFirstName = (userName || "Aarnav").split(" ")[0] || "Aarnav";
+  const derivedFirstName = (userName && userName.trim() && userName !== "Guest Workspace User" ? userName.trim() : "there").split(" ")[0] || "there";
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
@@ -389,20 +391,36 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
               {/* Translucent Glass Suggestion Cards Grid (Clean 2-column layout for mobile/tablet/desktop) */}
               {onSendPreset && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2">
                   <motion.button
                     whileHover={{ scale: 1.02, y: -2 }}
                     whileTap={{ scale: 0.98 }}
                     type="button"
-                    onClick={() => onSendPreset("/ppt Create a modern pitch deck presentation for AI workspace architecture")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-indigo-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-indigo-500/10 transition-all text-left group"
+                    onClick={() => onSendPreset("Draft a comprehensive executive brief with key takeaways, action items, and market context")}
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-amber-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-amber-500/10 transition-all text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-indigo-400 group-hover:text-indigo-300">
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-amber-400 group-hover:text-amber-300">
+                      <FileText className="w-4 h-4 shrink-0" />
+                      <span>Executive Brief</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                      Draft concise strategic summaries, reports, and action agendas.
+                    </p>
+                  </motion.button>
+
+                  <motion.button
+                    whileHover={{ scale: 1.02, y: -2 }}
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    onClick={() => onSendPreset("/ppt Create a modern 5-slide pitch deck presentation for AI workspace architecture")}
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-indigo-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-indigo-500/10 transition-all text-left group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-indigo-400 group-hover:text-indigo-300">
                       <Layout className="w-4 h-4 shrink-0" />
-                      <span>Create Presentation</span>
+                      <span>Slide Deck Preview</span>
                     </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Build an interactive slide deck presentation with full visual controls.
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                      Generate presentation decks with interactive visual slides.
                     </p>
                   </motion.button>
 
@@ -410,31 +428,31 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     whileHover={{ scale: 1.02, y: -2 }}
                     whileTap={{ scale: 0.98 }}
                     type="button"
-                    onClick={() => onSendPreset("Write a full React component with Tailwind CSS for a sleek real-time analytics dashboard")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-cyan-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-cyan-500/10 transition-all text-left group"
+                    onClick={() => onSendPreset("Check current local weather, temperature, atmospheric forecast, and conditions")}
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-cyan-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-cyan-500/10 transition-all text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-cyan-400 group-hover:text-cyan-300">
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-cyan-400 group-hover:text-cyan-300">
+                      <CloudSun className="w-4 h-4 shrink-0" />
+                      <span>Check Local Weather</span>
+                    </div>
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                      Inspect atmospheric conditions, forecasts, and live weather radar.
+                    </p>
+                  </motion.button>
+
+                  <motion.button
+                    whileHover={{ scale: 1.02, y: -2 }}
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    onClick={() => onSendPreset("Write a clean React component with Tailwind CSS for a sleek real-time analytics dashboard")}
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-emerald-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-emerald-500/10 transition-all text-left group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-emerald-400 group-hover:text-emerald-300">
                       <Code2 className="w-4 h-4 shrink-0" />
-                      <span>Analyze Code</span>
+                      <span>Code & Architecture</span>
                     </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Write, review, or debug web application code with live syntax formatting.
-                    </p>
-                  </motion.button>
-
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/reason Brainstorm 5 innovative features for an AI agent platform with streaming SSE")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-purple-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-purple-500/10 transition-all text-left group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-purple-400 group-hover:text-purple-300">
-                      <Brain className="w-4 h-4 shrink-0" />
-                      <span>Brainstorm Ideas</span>
-                    </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Execute deep chain-of-thought analysis and system architecture design.
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                      Write, review, or debug web application code with live formatting.
                     </p>
                   </motion.button>
 
@@ -443,13 +461,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     whileTap={{ scale: 0.98 }}
                     type="button"
                     onClick={() => onSendPreset("/vision Create a futuristic cyberpunk neon cityscape with volumetric fog and cyan highlights")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-emerald-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-emerald-500/10 transition-all text-left group"
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-purple-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-purple-500/10 transition-all text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-emerald-400 group-hover:text-emerald-300">
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-purple-400 group-hover:text-purple-300">
                       <Wand2 className="w-4 h-4 shrink-0" />
-                      <span>Generate Artwork</span>
+                      <span>Vision & Artwork</span>
                     </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
                       Synthesize visual graphics, digital illustrations, and artwork.
                     </p>
                   </motion.button>
@@ -458,63 +476,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     whileHover={{ scale: 1.02, y: -2 }}
                     whileTap={{ scale: 0.98 }}
                     type="button"
-                    onClick={() => onSendPreset("Draft a comprehensive executive summary for a high-speed agentic software release")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-amber-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-amber-500/10 transition-all text-left group"
+                    onClick={() => onSendPreset("/reason Brainstorm 5 innovative features for an AI agent platform with streaming SSE")}
+                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-pink-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-pink-500/10 transition-all text-left group cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-amber-400 group-hover:text-amber-300">
-                      <FileText className="w-4 h-4 shrink-0" />
-                      <span>Executive Brief</span>
+                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-pink-400 group-hover:text-pink-300">
+                      <Brain className="w-4 h-4 shrink-0" />
+                      <span>Live Reasoning</span>
                     </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Compose polished technical documents, specifications, and reports.
-                    </p>
-                  </motion.button>
-
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/music Synthwave ambient beat for deep focus coding session")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-rose-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-rose-500/10 transition-all text-left group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-rose-400 group-hover:text-rose-300">
-                      <Music className="w-4 h-4 shrink-0" />
-                      <span>Compose Audio</span>
-                    </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Synthesize custom soundscapes, audio tracks, and synth tunes.
-                    </p>
-                  </motion.button>
-
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("Inspect and summarize key technology headlines from https://news.ycombinator.com")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-teal-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-teal-500/10 transition-all text-left group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-teal-400 group-hover:text-teal-300">
-                      <Globe className="w-4 h-4 shrink-0" />
-                      <span>URL Inspector</span>
-                    </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Extract and analyze live webpage DOM content, articles, and APIs.
-                    </p>
-                  </motion.button>
-
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/video Cyberpunk neon flying cars traversing through rainy futuristic skyscrapers")}
-                    className="p-4 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-pink-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-pink-500/10 transition-all text-left group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1.5 text-pink-400 group-hover:text-pink-300">
-                      <Video className="w-4 h-4 shrink-0" />
-                      <span>Motion Video</span>
-                    </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      Generate cinematic AI motion clips with custom aspect ratio and duration.
+                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
+                      Execute deep chain-of-thought analysis and system architecture design.
                     </p>
                   </motion.button>
                 </div>

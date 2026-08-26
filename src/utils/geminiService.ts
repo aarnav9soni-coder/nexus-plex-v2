@@ -146,9 +146,52 @@ export async function streamGeminiChat({
 
         try {
           const parsed = JSON.parse(dataStr);
+          if (parsed.isFallbackFailure) {
+            console.warn("[Nexus Router] Server default fallback key unavailable:", parsed.error);
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(
+                new CustomEvent("nexus-fallback-key-failed", {
+                  detail: {
+                    provider: parsed.provider || "gemini",
+                    error: parsed.error,
+                    reason: parsed.reason,
+                    messages,
+                    model: modelId,
+                    systemInstruction,
+                    userEmail,
+                  },
+                })
+              );
+            }
+            onError(parsed.error || "The default server key is currently unavailable or rate-limited. Please enter your personal API key to continue seamlessly.");
+            return true;
+          }
+          if (parsed.isPersonalKeyFailure) {
+            console.warn("[Nexus Router] User personal API key failure:", parsed.error);
+            onError(parsed.error);
+            return true;
+          }
           if (parsed.error) {
             console.warn("[Nexus Router] Server stream error:", parsed.error);
-            // If server returned an error, don't abort immediately - switch to zero-config fallback
+            if (parsed.error.includes("default server key is currently unavailable") || parsed.error.includes("API key")) {
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(
+                  new CustomEvent("nexus-fallback-key-failed", {
+                    detail: {
+                      provider: "gemini",
+                      error: parsed.error,
+                      messages,
+                      model: modelId,
+                      systemInstruction,
+                      userEmail,
+                    },
+                  })
+                );
+              }
+              onError(parsed.error);
+              return true;
+            }
+            // If general error, let zero-config failover attempt
             return false;
           }
           if (parsed.text) {

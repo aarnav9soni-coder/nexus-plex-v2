@@ -227,6 +227,48 @@ async function startServer() {
         } catch {
           return res.json({ valid: true, status: "Saved (Unverified)", message: "xAI key saved" });
         }
+      } else if (provider === "mistral") {
+        try {
+          const mistralRes = await fetch("https://api.mistral.ai/v1/models", {
+            headers: { Authorization: `Bearer ${cleanKey}` },
+          });
+          if (mistralRes.ok) {
+            return res.json({
+              valid: true,
+              status: "Verified & Active",
+              message: "Mistral AI API Key Verified & Active",
+            });
+          }
+          const errText = await mistralRes.text().catch(() => "");
+          return res.json({
+            valid: false,
+            status: "Refused Connection",
+            message: `Mistral Refused (HTTP ${mistralRes.status}): ${errText.slice(0, 100) || "Invalid Mistral Key"}`,
+          });
+        } catch {
+          return res.json({ valid: true, status: "Saved (Unverified)", message: "Mistral key saved" });
+        }
+      } else if (provider === "deepseek") {
+        try {
+          const dsRes = await fetch("https://api.deepseek.com/models", {
+            headers: { Authorization: `Bearer ${cleanKey}` },
+          });
+          if (dsRes.ok) {
+            return res.json({
+              valid: true,
+              status: "Verified & Active",
+              message: "DeepSeek API Key Verified & Active",
+            });
+          }
+          const errText = await dsRes.text().catch(() => "");
+          return res.json({
+            valid: false,
+            status: "Refused Connection",
+            message: `DeepSeek Refused (HTTP ${dsRes.status}): ${errText.slice(0, 100) || "Invalid DeepSeek Key"}`,
+          });
+        } catch {
+          return res.json({ valid: true, status: "Saved (Unverified)", message: "DeepSeek key saved" });
+        }
       }
 
       return res.json({
@@ -342,6 +384,7 @@ async function startServer() {
         systemInstruction,
         userKeys = {},
         executionMode = "standard",
+        userName,
       } = req.body;
 
       if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -363,6 +406,8 @@ async function startServer() {
         openai: (userKeys.openai || "").trim(),
         anthropic: (userKeys.anthropic || "").trim(),
         xai: (userKeys.xai || "").trim(),
+        mistral: (userKeys.mistral || "").trim(),
+        deepseek: (userKeys.deepseek || "").trim(),
       };
 
       // Strict BYOK Mode Key Check
@@ -409,9 +454,13 @@ async function startServer() {
         }
       }
 
-      const sysPrompt =
+      let sysPrompt =
         systemInstruction ||
         "You are Nexus Plex, an advanced multimodal AI workspace and assistant. Respond directly, naturally, and concisely to user queries in clean Markdown format without unnecessary boilerplate or unsolicited creator taglines. ONLY mention your developer (engineered by Aarnav) if the user explicitly asks about who created, built, or engineered you.";
+
+      if (userName && typeof userName === "string" && userName.trim() && !sysPrompt.includes(userName.trim())) {
+        sysPrompt += `\n\n# USER IDENTITY & NAME INTEGRATION DIRECTIVE:\n- User's Preferred Name: "${userName.trim()}"\n- Natural Name Usage Rules:\n  1. Address ${userName.trim()} naturally and organically in conversation when relevant.\n  2. STRICTLY AVOID robotic, repetitive greetings (do NOT begin every reply with "Hello ${userName.trim()}" or similar).\n  3. For technical questions or code tasks, dive straight into the solution.`;
+      }
 
       // Helper function for Open-Source / External LLM provider (OpenRouter & targeted fallback)
       const streamExternalModel = async (selectedModel: string) => {
@@ -741,12 +790,22 @@ async function startServer() {
         return await streamExternalModel(activeModelId);
       }
 
-      // Handle Gemini Models with BYOK or Server Key
+      // Handle Gemini Models with BYOK or Server Key (Hybrid Key Resolution)
+      const hasPersonalKey = Boolean(cleanUserKeys.gemini);
       const geminiKey = cleanUserKeys.gemini || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "";
 
       if (!geminiKey) {
-        // Zero-config fallback proxy if Gemini key is missing
-        return await streamExternalModel("gemini-3.7-flash");
+        // Fallback key is missing and no personal key provided -> Trigger fallback pop-up
+        res.write(
+          `data: ${JSON.stringify({
+            error: "The default server key is currently unavailable or rate-limited. Please enter your personal API key to continue seamlessly.",
+            isFallbackFailure: true,
+            provider: "gemini",
+            reason: "missing_fallback_key",
+          })}\n\n`
+        );
+        res.write("data: [DONE]\n\n");
+        return res.end();
       }
 
       const formattedContents: Array<{ role: string; parts: any[] }> = [];
@@ -793,7 +852,7 @@ async function startServer() {
         formattedContents.push({ role: "user", parts: [{ text: "Hello" }] });
       }
 
-      // Dynamic Gemini Model Candidate Cascade (Ensures any key works regardless of experimental alias enablement)
+      // Dynamic Gemini Model Candidate Cascade
       const isProModel = activeModelId.includes("pro");
       const isLiteModel = activeModelId.includes("lite");
 
@@ -820,7 +879,6 @@ async function startServer() {
             systemInstruction: sysPrompt,
             temperature: 0.7,
           };
-          // Explicitly set thinkingBudget: 0 for maximum speed & lightweight quota usage on standard free API keys
           if (
             candidateModel.includes("3.1") ||
             candidateModel.includes("3.7") ||
@@ -853,7 +911,6 @@ async function startServer() {
         } catch (candidateErr: any) {
           lastGeminiError = candidateErr;
           console.warn(`[Nexus Router] Gemini candidate ${candidateModel} failed:`, candidateErr?.message || candidateErr);
-          // If the key is specifically invalid or blocked, break early
           const msg = candidateErr?.message || String(candidateErr);
           if (msg.includes("API_KEY_INVALID") || msg.includes("PERMISSION_DENIED")) {
             break;
@@ -862,22 +919,39 @@ async function startServer() {
       }
 
       if (!streamSucceeded) {
-        console.warn(`[Nexus Router] Gemini candidates exhausted (quota/rate-limit), initiating high-speed backup routing...`);
+        console.warn(`[Nexus Router] Gemini candidates exhausted. Evaluating key state (Personal: ${hasPersonalKey})...`);
         const errMsg = lastGeminiError?.message || String(lastGeminiError);
 
-        // If the key is specifically invalid in BYOK mode
-        if (executionMode === "byok" && cleanUserKeys.gemini && (errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED"))) {
+        // If user provided a personal key and it was rejected or quota exhausted
+        if (hasPersonalKey) {
+          const isInvalid = errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED");
+          const isQuota = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("429") || errMsg.includes("quota");
           res.write(
             `data: ${JSON.stringify({
-              error: `⚠️ Gemini Key Error: Google API did not accept this key (${errMsg.slice(0, 120)}). Please check your key in Settings or switch to standard mode.`,
+              error: isInvalid
+                ? `⚠️ Personal Gemini API Key Error: Invalid key (${errMsg.slice(0, 100)}). Please check your key in Settings.`
+                : isQuota
+                ? "Your personal Gemini API key has reached its quota limit. Please verify your Google AI Studio plan or enter an alternative key."
+                : `⚠️ Gemini Generation Error: ${errMsg.slice(0, 100)}`,
+              isPersonalKeyFailure: true,
+              provider: "gemini",
             })}\n\n`
           );
           res.write("data: [DONE]\n\n");
           return res.end();
         }
 
-        // Gracefully route through zero-config fallback stream
-        return await streamExternalModel(activeModelId);
+        // If user was relying on the default server fallback key and it failed (rate limited, quota, invalid):
+        res.write(
+          `data: ${JSON.stringify({
+            error: "The default server key is currently unavailable or rate-limited. Please enter your personal API key to continue seamlessly.",
+            isFallbackFailure: true,
+            provider: "gemini",
+            reason: "fallback_quota_exhausted",
+          })}\n\n`
+        );
+        res.write("data: [DONE]\n\n");
+        return res.end();
       }
     } catch (err: any) {
       console.error("Error in /api/chat:", err);
