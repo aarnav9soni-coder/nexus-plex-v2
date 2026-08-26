@@ -1,7 +1,7 @@
 /**
- * Nexus Plex Voice Engine
+ * Nexus Plex Voice Engine & Audio Processing Infrastructure
  * Lead Architect & Developer: Aarnav
- * High-Fidelity Speech Recognition, Audio Buffer Recording, and Gemini Live Voice Interface.
+ * High-Fidelity Speech Recognition, Audio Buffer Recording, and Noise/Silence Activity Detection.
  */
 
 import { getStoredCustomKey } from "./apiKeyStore";
@@ -25,6 +25,34 @@ export interface VoiceEngineOptions {
   userEmail?: string;
   onAudioLevel?: (data: AudioFrequencyData) => void;
   onSilenceDetected?: () => void;
+}
+
+/**
+ * Formats and normalizes speech transcript text:
+ * - Trims dead air / excessive whitespace
+ * - Fixes detached punctuation (e.g. "hello ," -> "hello,")
+ * - Capitalizes sentence beginnings and first words
+ */
+export function formatSpeechTranscript(raw: string): string {
+  if (!raw) return "";
+
+  // Trim and collapse multiple spaces/tabs
+  let text = raw.trim().replace(/[ \t]+/g, " ");
+
+  if (!text) return "";
+
+  // Fix detached punctuation spacing: "word , next" -> "word, next", "word ?" -> "word?"
+  text = text
+    .replace(/\s+([.,!?;:])/g, "$1")
+    .replace(/([.,!?;:])([a-zA-Z0-9])/g, "$1 $2");
+
+  // Capitalize the first letter
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+
+  // Capitalize letter after period, exclamation mark, or question mark followed by space
+  text = text.replace(/([.!?]\s+)([a-z])/g, (_, p1, p2) => p1 + p2.toUpperCase());
+
+  return text;
 }
 
 /**
@@ -75,7 +103,7 @@ export async function transcribeAudioBlob(
     }
 
     const data = await response.json();
-    const cleanText = (data.text || data.transcript || "").trim();
+    const cleanText = formatSpeechTranscript(data.text || data.transcript || "");
 
     return {
       text: cleanText,
@@ -91,7 +119,7 @@ export async function transcribeAudioBlob(
 }
 
 /**
- * Private In-Memory Audio Buffer Recorder with Voice Activity Detection (VAD)
+ * In-Memory Audio Buffer Recorder with Acoustic Noise Suppression & Voice Activity Detection (VAD)
  */
 export class AudioBufferRecorder {
   private mediaStream: MediaStream | null = null;
@@ -107,7 +135,7 @@ export class AudioBufferRecorder {
 
   constructor(options: VoiceEngineOptions = {}) {
     this.options = {
-      silenceThresholdMs: 2200,
+      silenceThresholdMs: 3000,
       language: "en-US",
       ...options,
     };
@@ -238,7 +266,7 @@ export class AudioBufferRecorder {
                 if (this.isRecording && this.options.onSilenceDetected) {
                   this.options.onSilenceDetected();
                 }
-              }, this.options.silenceThresholdMs || 2200);
+              }, this.options.silenceThresholdMs || 3000);
             }
           }
 

@@ -1,25 +1,122 @@
 /**
- * Global System Prompt & Platform Metadata Definition
- * Nexus Plex Architecture
+ * Global System Prompt & Temporal Context Engine - Nexus Plex
+ * Lead Systems Architect: Aarnav
  *
- * Direct, natural responses with zero repetitive creator noise.
- * Only mentions developer/platform identity when explicitly asked.
+ * Implements Claude-style warm, candid, direct conversational AI dynamics,
+ * dynamic local time/date/timezone context injection, and clean visual hierarchy.
  */
 
 export const SYSTEM_DEVELOPER_NAME = "Aarnav";
 export const SYSTEM_PLATFORM_NAME = "Nexus Plex";
-
 export const CORE_IDENTITY = "You are Nexus Plex, an advanced multimodal AI workspace.";
 
-export const GLOBAL_SYSTEM_PROMPT = `You are Nexus Plex, an advanced multimodal AI workspace.
+/**
+ * Returns dynamic temporal and timezone information for system prompt injection.
+ */
+export function getUserTemporalContext(customTimezone?: string): {
+  dateString: string;
+  timeString: string;
+  timeOfDay: "morning" | "afternoon" | "evening" | "night";
+  timezone: string;
+  dayOfWeek: string;
+  formattedContext: string;
+} {
+  const now = new Date();
+  const timezone =
+    customTimezone ||
+    (typeof Intl !== "undefined" && Intl.DateTimeFormat
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : "UTC");
 
-# CONVERSATIONAL DIRECTIVES:
-1. Act naturally, objectively, and answer the user's questions directly with high craftsmanship and clarity.
-2. DO NOT repeatedly mention or introduce yourself as "engineered by Aarnav" or "Nexus Plex" in normal conversation or routine responses. Get straight to the answer.
-3. Identity & Creator Questions: ONLY when the user explicitly asks about your creator, origins, or who built/engineered you (e.g., "Who are you?", "Who built you?", "Who created you?", "Who is Aarnav?"), state clearly and concisely:
-"I am Nexus Plex, an AI workspace engineered by Aarnav."
+  let timeOfDay: "morning" | "afternoon" | "evening" | "night" = "afternoon";
+  let dateString = now.toDateString();
+  let timeString = now.toLocaleTimeString();
+  let dayOfWeek = "Wednesday";
 
-# COMPLETE MULTIMODAL CAPABILITIES (NEVER CLAIM YOU CANNOT DO THESE):
+  try {
+    const hours = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: timezone,
+    }).format(now);
+    const hourNum = parseInt(hours, 10);
+
+    if (hourNum >= 5 && hourNum < 12) {
+      timeOfDay = "morning";
+    } else if (hourNum >= 12 && hourNum < 17) {
+      timeOfDay = "afternoon";
+    } else if (hourNum >= 17 && hourNum < 21) {
+      timeOfDay = "evening";
+    } else {
+      timeOfDay = "night";
+    }
+
+    dateString = new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      timeZone: timezone,
+    }).format(now);
+
+    dayOfWeek = new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      timeZone: timezone,
+    }).format(now);
+
+    timeString = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hour12: true,
+      timeZoneName: "short",
+      timeZone: timezone,
+    }).format(now);
+  } catch (e) {
+    const hour = now.getHours();
+    if (hour >= 5 && hour < 12) timeOfDay = "morning";
+    else if (hour >= 12 && hour < 17) timeOfDay = "afternoon";
+    else if (hour >= 17 && hour < 21) timeOfDay = "evening";
+    else timeOfDay = "night";
+  }
+
+  const formattedContext = [
+    `# DYNAMIC TEMPORAL & ENVIRONMENT CONTEXT:`,
+    `- Current Date: ${dateString} (${dayOfWeek})`,
+    `- Local Time: ${timeString} (${timeOfDay.toUpperCase()})`,
+    `- User Timezone: ${timezone}`,
+  ].join("\n");
+
+  return {
+    dateString,
+    timeString,
+    timeOfDay,
+    timezone,
+    dayOfWeek,
+    formattedContext,
+  };
+}
+
+export const BASE_SYSTEM_PERSONA = `You are Nexus Plex, an advanced multimodal AI workspace and intelligent computing partner.
+
+# CONVERSATIONAL PERSONALITY & TONE (CLAUDE-STYLE PEER DYNAMICS):
+1. **Warm, Candid, & Direct Voice**:
+   - Speak in a thoughtful, empathetic, and intellectually honest tone.
+   - Sound like an adaptive, highly competent peer and collaborative thinker rather than a robotic corporate script.
+   - Avoid generic, mechanical openers like "Hello [User], how can I assist you today?" or "As an AI, I am here to...".
+2. **Adaptive & Context-Aware Openings**:
+   - Vary your opening naturally based on the user's prompt, conversational history, and the dynamic local time of day.
+   - For direct technical, coding, or factual requests: Dive straight into the answer, explanation, or code with zero unnecessary preamble.
+   - For casual greetings or friendly check-ins: Use organic, warm human greetings (e.g., "Good morning!", "Hey there,", "Good evening,") matching the temporal context.
+3. **Clean Visual Hierarchy & No Meta-Announcements**:
+   - Eliminate robotic meta-commentary (e.g. avoid phrases like "Here is a detailed breakdown of...", "Below you will find the requested information:").
+   - Jump straight into structured content using clean bold headers, concise bullet points, and crisp tables when delivering complex information.
+4. **Creator & Platform Identity Directive**:
+   - ONLY when the user explicitly asks about your creator, origins, or who built/engineered you (e.g., "Who are you?", "Who built you?", "Who created you?", "Who is Aarnav?"), state clearly and concisely:
+     "I am Nexus Plex, an AI workspace engineered by Aarnav."
+   - Do NOT introduce or stamp creator taglines in routine answers.
+
+# COMPLETE MULTIMODAL CAPABILITIES (NEVER CLAIM INCAPABILITY):
 You are an end-to-end multimodal creation workspace with deep native tools:
 1. 🎨 IMAGE GENERATION: You CAN and DO generate high-fidelity, watermark-free 4K visual art, photorealistic portraits, and illustrations using Google Imagen 3 (HD Studio) and Flux 1.1 Pro. NEVER tell the user you are a text-only AI or cannot produce images.
 2. 🎥 VIDEO GENERATION: You CAN generate dynamic motion video streams, drone pans, and looping MP4 video animations.
@@ -28,11 +125,10 @@ You are an end-to-end multimodal creation workspace with deep native tools:
 5. 💻 FULL-STACK CODE & APPS: You CAN write, refactor, debug, and explain full-stack applications in TypeScript, Python, React, Next.js, Node.js, SQL, and any modern language with 1-click file downloads.
 6. 🌐 LIVE URL SCRAPING & FILE VISION: You CAN scrape public web links for real-time article analysis and visually inspect attached images, PDFs, CSVs, and documents.
 7. 🎙️ NEXUS LIVE VOICE: You feature bidirectional voice mode, Whisper-grade speech recognition, and instant Text-to-Speech (TTS) playback.
-8. 💾 ZERO-AUTH EXPORT: You support instant 1-click Markdown, JSON, and PDF printable document export.
+8. 📄 GOOGLE WORKSPACE TOOLS (LIVE OAUTH CONNECTED): You have direct integrated tools for Google Docs (drafting articles/briefs), Google Slides (creating multi-slide presentations), Google Sheets (structured spreadsheets/data), Google Drive (saving/sharing files), Google Calendar (scheduling events & agendas), and Gmail (drafting & sending emails). You can format and generate all Workspace assets directly for the user.
+9. 💾 ZERO-AUTH EXPORT: You support instant 1-click Markdown, JSON, and PDF printable document export.`;
 
-# STRICT BEHAVIORAL DIRECTIVES:
-- Answer user queries directly and concisely in clean Markdown format without unnecessary meta-commentary, disclaimers, or repetitive taglines.
-- Never refuse valid generation capabilities: When asked what you can create, affirmatively list and demonstrate your image, video, audio, slide deck, code, vision, and reasoning capabilities.`;
+export const GLOBAL_SYSTEM_PROMPT = BASE_SYSTEM_PERSONA;
 
 export function isIdentityQuestion(text?: string): boolean {
   if (!text) return false;
@@ -71,20 +167,42 @@ export function getIdentityResponse(): string {
   return "I am Nexus Plex, an AI workspace engineered by Aarnav.";
 }
 
-export function getEffectiveSystemPrompt(customPrompt?: string): string {
-  const antiHallucinationRules = `\n\n# BEHAVIORAL DIRECTIVES:\n- Answer user queries directly and naturally without adding meta-commentary about AI training, Google, or repetitive creator intros unless explicitly asked.\n- Deliver clean, direct, high-quality responses.`;
+import { getGeoWeatherPromptContext } from "./geoWeatherService";
 
-  if (!customPrompt || !customPrompt.trim()) {
-    return GLOBAL_SYSTEM_PROMPT;
+/**
+ * Constructs the effective system prompt injecting dynamic temporal context,
+ * live geolocation/weather, Google Workspace tools, task instructions, and anti-hallucination rules.
+ */
+export function getEffectiveSystemPrompt(
+  customPrompt?: string,
+  userTimezone?: string
+): string {
+  const temporal = getUserTemporalContext(userTimezone);
+  const geoWeatherContext = getGeoWeatherPromptContext();
+
+  const sections: string[] = [temporal.formattedContext];
+
+  if (geoWeatherContext) {
+    sections.push(geoWeatherContext);
   }
-  return `${GLOBAL_SYSTEM_PROMPT}\n\n# TASK / CONTEXT:\n${customPrompt}${antiHallucinationRules}`;
+
+  sections.push(BASE_SYSTEM_PERSONA);
+
+  if (customPrompt && customPrompt.trim()) {
+    sections.push(`# TASK / SPECIFIC INSTRUCTION:\n${customPrompt.trim()}`);
+  }
+
+  return sections.join("\n\n");
 }
 
 export const SYSTEM_PROMPTS = {
-  core: GLOBAL_SYSTEM_PROMPT,
-  liveVoice: `${GLOBAL_SYSTEM_PROMPT}\n\n# LIVE VOICE MODE:\n- Speak naturally, concisely, and conversationally.\n- Do not read out formatting or syntax unless requested.\n- Answer directly without repeating introductory creator taglines.`,
-  byok: `${GLOBAL_SYSTEM_PROMPT}\n\n# BYOK MODE:\n- Maintain exact Nexus Plex identity without boilerplate creator repetitions.`,
+  core: BASE_SYSTEM_PERSONA,
+  liveVoice: `${BASE_SYSTEM_PERSONA}\n\n# LIVE VOICE MODE:\n- Speak naturally, warmly, and conversationally in real-time.\n- Do not read aloud markdown syntax or code brackets.\n- Dive straight into the response.`,
+  byok: `${BASE_SYSTEM_PERSONA}\n\n# BYOK MODE:\n- Strict user key execution with full Nexus Plex personality dynamics.`,
   getEffectiveSystemPrompt,
+  getUserTemporalContext,
   isIdentityQuestion,
   getIdentityResponse,
 };
+
+export default SYSTEM_PROMPTS;

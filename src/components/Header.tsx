@@ -48,6 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   isSidebarOpen,
   onToggleSidebar,
   onOpenCapabilities,
+  onOpenWorkspaceTools,
   onOpenLiveVoice,
   onOpenSettings,
   onOpenAbout,
@@ -175,6 +176,18 @@ export const Header: React.FC<HeaderProps> = ({
               <span>BYOK</span>
             </button>
           </div>
+
+          {onOpenWorkspaceTools && (
+            <button
+              type="button"
+              onClick={onOpenWorkspaceTools}
+              className="px-3.5 py-2 min-h-[40px] rounded-full border transition-all flex items-center gap-1.5 text-xs font-bold hover:bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30 shadow-sm touch-manipulation"
+              title="Google Workspace Tools (Docs, Slides, Sheets, Calendar, Gmail)"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Workspace</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -405,6 +418,20 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Collapsed Actions List */}
                 <div className="space-y-1 pt-1 border-t" style={{ borderColor: "var(--app-border)" }}>
+                  {onOpenWorkspaceTools && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        onOpenWorkspaceTools();
+                      }}
+                      className="w-full text-left px-2.5 py-2 text-xs rounded-xl hover:bg-slate-800/40 transition-colors flex items-center gap-2 text-slate-300 hover:text-white"
+                    >
+                      <Layers className="w-4 h-4 text-emerald-400" />
+                      <span>Google Workspace Tools</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Cpu, ShieldCheck, UserCheck, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { signInWithGoogle } from "@/lib/supabase";
+import { signInWithGoogle } from "@/lib/firebase";
 import { UserProfile, createGuestUser, saveUser } from "@/utils/userStore";
 import { showSuccess, showError } from "@/utils/toast";
 
@@ -25,13 +25,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleContinueWithGoogle = async () => {
     try {
       setIsLoading(true);
-      const { error } = await signInWithGoogle();
-      if (error) {
-        throw error;
+      const { user, error } = await signInWithGoogle();
+      if (error || !user) {
+        throw error || new Error("Failed to authenticate with Google");
       }
+      onLogin(user);
+      showSuccess(`Signed in as ${user.name}`);
     } catch (err: any) {
-      console.error("Supabase Google OAuth error:", err);
-      showError(err.message || "Failed to initiate Google sign-in.");
+      console.error("Firebase Google Auth error:", err);
+      showError(err.message || "Failed to sign in with Google.");
     } finally {
       setIsLoading(false);
     }
@@ -124,7 +126,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Footer Security Badge */}
         <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-[#E2E8F0]/50 relative z-10">
           <ShieldCheck className="w-3.5 h-3.5 text-[#06B6D4]" />
-          <span>Supabase Auth • Google OAuth</span>
+          <span>Firebase Auth • Cloud Firestore Persistence</span>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { showError, showSuccess } from "@/utils/toast";
 import { UserProfile, createGuestUser, saveUser } from "@/utils/userStore";
-import { signInWithGoogle } from "@/lib/supabase";
+import { signInWithGoogle } from "@/lib/firebase";
 
 export function useGoogleAuth() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -21,16 +21,21 @@ export function useGoogleAuth() {
     async (opts?: { onSuccess?: (user: UserProfile) => void; onFallback?: (user: UserProfile) => void }) => {
       setIsLoading(true);
       try {
-        const { error } = await signInWithGoogle();
-        if (error) {
-          console.error("Supabase signInWithOAuth error:", error);
-          showError(error.message || "Failed to start Google sign-in.");
+        const { user, error } = await signInWithGoogle();
+        if (error || !user) {
+          console.error("Firebase Google Sign-In error:", error);
+          showError(error?.message || "Failed to sign in with Google.");
           setIsLoading(false);
           if (opts?.onFallback) {
             const guest = triggerGuestFallback();
             opts.onFallback(guest);
           }
           return;
+        }
+
+        showSuccess(`Signed in as ${user.name}`);
+        if (opts?.onSuccess) {
+          opts.onSuccess(user);
         }
       } catch (err: any) {
         console.error("Google sign-in exception:", err);
@@ -54,3 +59,4 @@ export function useGoogleAuth() {
     triggerGuestFallback,
   };
 }
+

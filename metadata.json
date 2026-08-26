@@ -3,7 +3,8 @@
   "description": "Nexus Plex AI Assistant with multi-model routing, live voice dictation, file attachments, and clean ChatGPT/Gemini mobile-first interface",
   "requestFramePermissions": [
     "microphone",
-    "camera"
+    "camera",
+    "geolocation"
   ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

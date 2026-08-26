@@ -31,39 +31,19 @@ export const OPEN_SOURCE_MODEL_SLUGS = {
 };
 
 /**
- * Resolves the active Gemini API key from user BYOK storage, standalone storage, or environment default
+ * Resolves the active Gemini API key strictly from user account storage
  */
 export function getEffectiveGeminiKey(userEmail?: string): string {
   const userKeys = getStoredApiKeys(userEmail);
-
-  const keyFromStorage =
-    localStorage.getItem("nexus_byok_key")?.trim() ||
-    localStorage.getItem("gemini_api_key")?.trim() ||
-    localStorage.getItem("gemini_key")?.trim() ||
-    "";
-
-  return (
-    userKeys.gemini?.trim() ||
-    keyFromStorage ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_GEMINI_API_KEY) ||
-    ""
-  );
+  return userKeys.gemini?.trim() || "";
 }
 
 /**
- * Resolves the active OpenRouter API key from user BYOK storage, standalone storage, or environment default
+ * Resolves the active OpenRouter API key strictly from user account storage
  */
 export function getEffectiveOpenRouterKey(userEmail?: string): string {
   const userKeys = getStoredApiKeys(userEmail);
-
-  return (
-    userKeys.openrouter?.trim() ||
-    localStorage.getItem("nexus_byok_openrouter")?.trim() ||
-    localStorage.getItem("openrouter_api_key")?.trim() ||
-    localStorage.getItem("openrouter_key")?.trim() ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_OPENROUTER_API_KEY) ||
-    ""
-  );
+  return userKeys.openrouter?.trim() || "";
 }
 
 /**

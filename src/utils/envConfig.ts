@@ -9,6 +9,7 @@
  */
 
 import { getStoredApiKeys } from "./apiKeyStore";
+import { getStoredUser } from "./userStore";
 
 export interface EnvConfig {
   geminiApiKey: string;
@@ -20,12 +21,16 @@ export interface EnvConfig {
 }
 
 /**
- * Safely resolves an environment or localStorage key with zero runtime exceptions
+ * Safely resolves an API key for the active user with strict account isolation.
+ * For authenticated users, it NEVER falls back to global/environment keys.
  */
 export function getSafeApiKey(keyName: string, userEmail?: string): string {
   try {
-    // 1. Check BYOK user storage
-    const stored = getStoredApiKeys(userEmail);
+    const activeUser = getStoredUser();
+    const effectiveEmail = userEmail?.trim() || (activeUser?.authProvider !== "guest" ? activeUser?.email : "");
+
+    // 1. Check isolated user storage
+    const stored = getStoredApiKeys(effectiveEmail);
     const lower = keyName.toLowerCase();
 
     if (lower.includes("gemini") && stored.gemini) {
@@ -43,26 +48,22 @@ export function getSafeApiKey(keyName: string, userEmail?: string): string {
     if (lower.includes("xai") && stored.xai) {
       return stored.xai.trim();
     }
+    if (lower.includes("groq") && stored.groq) {
+      return stored.groq.trim();
+    }
 
-    // 2. Check standalone localStorage keys
+    // If an authenticated user is active, strictly return empty (no environment variable fallback)
+    if (effectiveEmail) {
+      return "";
+    }
+
+    // 2. Unauthenticated / guest session fallback
     const directStorage =
       localStorage.getItem(`${lower}_api_key`) ||
       localStorage.getItem(keyName) ||
-      localStorage.getItem(keyName.toUpperCase()) ||
-      localStorage.getItem(`VITE_${keyName.toUpperCase()}`);
+      localStorage.getItem(keyName.toUpperCase());
     if (directStorage && directStorage.trim()) {
       return directStorage.trim();
-    }
-
-    // 3. Check Vite / System Environment variables
-    if (typeof import.meta !== "undefined" && import.meta.env) {
-      const envKey =
-        import.meta.env[`VITE_${keyName.toUpperCase()}`] ||
-        import.meta.env[keyName.toUpperCase()] ||
-        import.meta.env[keyName];
-      if (envKey && typeof envKey === "string" && envKey.trim()) {
-        return envKey.trim();
-      }
     }
   } catch (err) {
     console.warn(`[Nexus Config] Safe key retrieval notice for ${keyName}:`, err);

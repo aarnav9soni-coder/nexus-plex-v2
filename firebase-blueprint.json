@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User account information and profile details",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Firebase Auth UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the user"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email address of the user"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Avatar image URL"
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["google", "email", "guest"]
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "geminiApiKey": {
+          "type": "string",
+          "description": "User's Google Gemini API key"
+        },
+        "openAiApiKey": {
+          "type": "string",
+          "description": "User's OpenAI API key"
+        },
+        "groqApiKey": {
+          "type": "string",
+          "description": "User's Groq API key"
+        },
+        "openRouterApiKey": {
+          "type": "string",
+          "description": "User's OpenRouter API key"
+        },
+        "anthropicApiKey": {
+          "type": "string",
+          "description": "User's Anthropic API key"
+        },
+        "xaiApiKey": {
+          "type": "string",
+          "description": "User's xAI API key"
+        },
+        "apiKeys": {
+          "type": "object",
+          "description": "Map of user-stored API keys"
+        },
+        "keyStatuses": {
+          "type": "object",
+          "description": "Map of verification status for keys"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "name", "email"]
+    },
+    "ChatSession": {
+      "title": "Chat Session",
+      "description": "Conversation session thread",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique session identifier"
+        },
+        "title": {
+          "type": "string",
+          "description": "Smart title of conversation"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "messagesCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "title"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Individual message within a conversation",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["user", "ai", "system"]
+        },
+        "text": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string"
+        },
+        "order": {
+          "type": "number"
+        },
+        "commandType": {
+          "type": "string"
+        },
+        "mediaUrl": {
+          "type": "string"
+        },
+        "audioUrl": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "sender", "text"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile document owned by user"
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": "ChatSession",
+      "description": "Chat sessions owned by user"
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Messages inside a chat session"
+    }
+  }
+}

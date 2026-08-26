@@ -26,28 +26,11 @@ export interface GeminiStreamOptions {
 }
 
 /**
- * Resolves API Key securely from localStorage or environment
+ * Resolves API Key strictly from user's account storage
  */
 export function getSafeGeminiApiKey(userEmail?: string): string {
-  const mode = getExecutionMode();
   const userKeys = getStoredApiKeys(userEmail);
-
-  const keyFromStorage =
-    localStorage.getItem("nexus_byok_key")?.trim() ||
-    localStorage.getItem("gemini_api_key")?.trim() ||
-    localStorage.getItem("gemini_key")?.trim() ||
-    "";
-
-  if (mode === "byok") {
-    return userKeys.gemini?.trim() || keyFromStorage;
-  }
-
-  return (
-    userKeys.gemini?.trim() ||
-    keyFromStorage ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_GEMINI_API_KEY) ||
-    ""
-  );
+  return userKeys.gemini?.trim() || "";
 }
 
 /**
@@ -64,6 +47,7 @@ export async function streamGeminiChat({
   signal,
 }: GeminiStreamOptions): Promise<void> {
   const modelId = getApiModelId(model);
+  const effectiveSystemInstruction = getEffectiveSystemPrompt(systemInstruction);
 
   // Check if this is a Groq model
   const isGroqModel =
@@ -77,7 +61,7 @@ export async function streamGeminiChat({
       await streamGroqChat({
         messages,
         model: modelId,
-        systemInstruction,
+        systemInstruction: effectiveSystemInstruction,
         userEmail,
         onChunk,
         onComplete,
@@ -104,7 +88,7 @@ export async function streamGeminiChat({
       await streamOpenRouterChat({
         messages,
         model: modelId,
-        systemInstruction,
+        systemInstruction: effectiveSystemInstruction,
         userEmail,
         onChunk,
         onComplete,
@@ -139,7 +123,7 @@ export async function streamGeminiChat({
       body: JSON.stringify({
         messages: formattedMessages,
         model: modelId,
-        systemInstruction,
+        systemInstruction: effectiveSystemInstruction,
         userKeys,
         executionMode: getExecutionMode(),
       }),

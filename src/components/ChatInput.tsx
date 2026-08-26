@@ -380,6 +380,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     setSelectedLang(langCode);
     saveSpeechLanguage(langCode);
     setShowLangQuickPicker(false);
+    if (isListening) {
+      // Restart speech recognition with the updated language locale immediately
+      startVoiceDictation(langCode);
+    }
   };
 
   return (

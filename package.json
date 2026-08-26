@@ -50,6 +50,7 @@
     "date-fns": "^3.6.0",
     "embla-carousel-react": "^8.3.0",
     "express": "^5.2.1",
+    "firebase": "^12.18.0",
     "input-otp": "^1.2.4",
     "lucide-react": "^0.462.0",
     "motion": "^12.43.0",

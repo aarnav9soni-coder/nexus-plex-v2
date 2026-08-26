@@ -8,8 +8,21 @@ import { ModelSelector } from "@/components/ModelSelector";
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { AuthModal, UserProfile } from "@/components/AuthModal";
-import { getStoredUser, saveUser, clearUser } from "@/utils/userStore";
-import { supabase, mapSupabaseUserToProfile, signOutSupabase } from "@/lib/supabase";
+import { getStoredUser, saveUser, clearUser, purgeAllUserDataAndLocalState } from "@/utils/userStore";
+import {
+  auth,
+  mapFirebaseUserToProfile,
+  signOutFirebase,
+  getUserProfileFromFirestore,
+  subscribeUserSessions,
+  saveSessionToFirestore,
+  deleteSessionFromFirestore,
+  clearAllUserSessionsFromFirestore,
+  subscribeSessionMessages,
+  saveMessagesToFirestore,
+} from "@/lib/firebase";
+import { getStoredApiKeys, saveStoredApiKeys } from "@/utils/apiKeyStore";
+import { onAuthStateChanged } from "firebase/auth";
 import { LiveVoiceModal } from "@/components/LiveVoiceModal";
 import { Header } from "@/components/Header";
 import { getStoredTheme, applyTheme } from "@/utils/theme";
@@ -31,6 +44,9 @@ import { extractUrls, scrapeWebUrl, formatScrapedContext } from "@/utils/urlScra
 import { checkCapabilityQuery } from "@/utils/capabilityRouter";
 import { CapabilitiesModal } from "@/components/CapabilitiesModal";
 import { ExportModal } from "@/components/ExportModal";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { NexusWorkspaceToolsModal } from "@/components/NexusWorkspaceToolsModal";
+import { initGeoWeather } from "@/utils/geoWeatherService";
 import { Cpu, Sparkles, Menu, Zap, Settings, Key, Radio, LogOut, User, Plus, Compass } from "lucide-react";
 
 const BRAND_NAME = "Nexus Plex";
@@ -51,6 +67,7 @@ export default function Index() {
     return false;
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isWorkspaceToolsOpen, setIsWorkspaceToolsOpen] = useState<boolean>(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState<boolean>(false);
   const [isCapabilitiesOpen, setIsCapabilitiesOpen] = useState<boolean>(false);
   const [exportSessionId, setExportSessionId] = useState<string | null>(null);
@@ -83,26 +100,64 @@ export default function Index() {
       setIsAuthModalOpen(true);
     }
 
-    // Set up Supabase auth state listener
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (
-        session?.user &&
-        (event === "SIGNED_IN" ||
-          event === "INITIAL_SESSION" ||
-          event === "USER_UPDATED" ||
-          event === "TOKEN_REFRESHED")
-      ) {
-        const profile = mapSupabaseUserToProfile(session.user, session.access_token);
+    // Set up Firebase Auth state listener
+    const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        const baseProfile = mapFirebaseUserToProfile(fbUser);
+        let profile = baseProfile;
+        let hasAnyApiKey = false;
+
+        try {
+          // Fetch user profile from users/{userId} in Firestore
+          const remoteDoc = await getUserProfileFromFirestore(fbUser.uid);
+          if (remoteDoc) {
+            profile = {
+              ...profile,
+              ...remoteDoc,
+            };
+
+            const extractedKeys: any = {};
+            if (remoteDoc.geminiApiKey) extractedKeys.gemini = remoteDoc.geminiApiKey;
+            if (remoteDoc.openAiApiKey) extractedKeys.openai = remoteDoc.openAiApiKey;
+            if (remoteDoc.groqApiKey) extractedKeys.groq = remoteDoc.groqApiKey;
+            if (remoteDoc.openRouterApiKey) extractedKeys.openrouter = remoteDoc.openRouterApiKey;
+            if (remoteDoc.anthropicApiKey) extractedKeys.anthropic = remoteDoc.anthropicApiKey;
+            if (remoteDoc.xaiApiKey) extractedKeys.xai = remoteDoc.xaiApiKey;
+            if (remoteDoc.apiKeys) {
+              Object.assign(extractedKeys, remoteDoc.apiKeys);
+            }
+
+            if (Object.keys(extractedKeys).length > 0) {
+              saveStoredApiKeys(extractedKeys, profile.email, remoteDoc.keyStatuses);
+            }
+          }
+
+          const userKeys = getStoredApiKeys(profile.email);
+          hasAnyApiKey = Boolean(
+            userKeys.gemini ||
+            userKeys.openai ||
+            userKeys.anthropic ||
+            userKeys.xai ||
+            userKeys.groq ||
+            userKeys.openrouter
+          );
+        } catch (fetchErr) {
+          console.warn("[Firestore] Error fetching user profile on auth change:", fetchErr);
+        }
+
         saveUser(profile);
         setUser(profile);
         setIsAuthModalOpen(false);
-      } else if (event === "SIGNED_OUT") {
+
+        // Prompt setup flow if user has no API keys configured
+        if (!hasAnyApiKey) {
+          setIsSettingsOpen(true);
+        }
+      } else {
         const current = getStoredUser();
         if (current && current.authProvider !== "guest") {
           setUser(null);
-          clearUser();
+          purgeAllUserDataAndLocalState();
           setIsAuthModalOpen(true);
         }
       }
@@ -123,14 +178,56 @@ export default function Index() {
       }
     };
 
+    // Trigger background Geolocation & live weather detection
+    initGeoWeather().catch((err) => console.log("[GeoWeather] Initial request:", err));
+
     window.addEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
     window.addEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     return () => {
-      subscription?.unsubscribe();
+      unsubscribeAuth();
       window.removeEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
       window.removeEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
     };
   }, []);
+
+  // Real-time Firestore synchronization for authenticated users
+  useEffect(() => {
+    if (!user || user.authProvider === "guest" || !user.id) return;
+
+    const unsubSessions = subscribeUserSessions(user.id, (remoteSessions) => {
+      if (remoteSessions && remoteSessions.length > 0) {
+        setSessions(remoteSessions);
+        setActiveSessionId((curr) => {
+          if (!curr || !remoteSessions.some((s) => s.id === curr)) {
+            return remoteSessions[0]?.id || "";
+          }
+          return curr;
+        });
+      }
+    });
+
+    return () => {
+      unsubSessions();
+    };
+  }, [user]);
+
+  // Real-time message subscription for active session from Firestore
+  useEffect(() => {
+    if (!user || user.authProvider === "guest" || !user.id || !activeSessionId) return;
+
+    const unsubMessages = subscribeSessionMessages(user.id, activeSessionId, (remoteMessages) => {
+      if (remoteMessages && remoteMessages.length > 0 && !isGenerating) {
+        setMessagesMap((prev) => ({
+          ...prev,
+          [activeSessionId]: remoteMessages,
+        }));
+      }
+    });
+
+    return () => {
+      unsubMessages();
+    };
+  }, [user, activeSessionId, isGenerating]);
 
   // When user changes, load partitioned sessions & messages for that account
   useEffect(() => {
@@ -175,37 +272,105 @@ export default function Index() {
     setActiveSessionId(initialSessions[0]?.id || "");
   }, [user?.email]);
 
-  // Save user-partitioned sessions & messages to localStorage when updated
+  // Save user-partitioned sessions & messages to localStorage and Firestore
   useEffect(() => {
     const userKey = getUserStorageKey(user?.email);
     if (sessions.length > 0) {
       localStorage.setItem(`${userKey}_sessions`, JSON.stringify(sessions));
       localStorage.setItem(`${userKey}_msgs`, JSON.stringify(messagesMap));
-    }
-  }, [sessions, messagesMap, user?.email]);
 
-  const handleLogin = (profile: UserProfile) => {
+      // Persist sessions to Cloud Firestore if logged in
+      if (user && user.authProvider !== "guest" && user.id) {
+        sessions.forEach((s) => {
+          saveSessionToFirestore(user.id, s);
+        });
+      }
+    }
+  }, [sessions, messagesMap, user]);
+
+  // Persist messages to Cloud Firestore whenever generated/updated and not streaming
+  useEffect(() => {
+    if (!user || user.authProvider === "guest" || !user.id || !activeSessionId || isGenerating) return;
+    const currentMsgs = messagesMap[activeSessionId];
+    if (currentMsgs && currentMsgs.length > 0) {
+      saveMessagesToFirestore(user.id, activeSessionId, currentMsgs);
+    }
+  }, [messagesMap, activeSessionId, isGenerating, user]);
+
+  const handleLogin = async (profile: UserProfile) => {
     setSessions([]);
     setMessagesMap({});
     setActiveSessionId("");
 
-    setUser(profile);
-    saveUser(profile);
+    let updatedProfile = profile;
+    let hasAnyApiKey = false;
+
+    if (profile.id && profile.authProvider !== "guest") {
+      try {
+        const remoteDoc = await getUserProfileFromFirestore(profile.id);
+        if (remoteDoc) {
+          updatedProfile = {
+            ...updatedProfile,
+            ...remoteDoc,
+          };
+
+          const extractedKeys: any = {};
+          if (remoteDoc.geminiApiKey) extractedKeys.gemini = remoteDoc.geminiApiKey;
+          if (remoteDoc.openAiApiKey) extractedKeys.openai = remoteDoc.openAiApiKey;
+          if (remoteDoc.groqApiKey) extractedKeys.groq = remoteDoc.groqApiKey;
+          if (remoteDoc.openRouterApiKey) extractedKeys.openrouter = remoteDoc.openRouterApiKey;
+          if (remoteDoc.anthropicApiKey) extractedKeys.anthropic = remoteDoc.anthropicApiKey;
+          if (remoteDoc.xaiApiKey) extractedKeys.xai = remoteDoc.xaiApiKey;
+          if (remoteDoc.apiKeys) {
+            Object.assign(extractedKeys, remoteDoc.apiKeys);
+          }
+
+          if (Object.keys(extractedKeys).length > 0) {
+            saveStoredApiKeys(extractedKeys, profile.email, remoteDoc.keyStatuses);
+          }
+        }
+
+        const userKeys = getStoredApiKeys(profile.email);
+        hasAnyApiKey = Boolean(
+          userKeys.gemini ||
+          userKeys.openai ||
+          userKeys.anthropic ||
+          userKeys.xai ||
+          userKeys.groq ||
+          userKeys.openrouter
+        );
+      } catch (err) {
+        console.warn("[Firestore] Login profile fetch error:", err);
+      }
+    }
+
+    setUser(updatedProfile);
+    saveUser(updatedProfile);
     setIsAuthModalOpen(false);
-    showSuccess(`Authenticated as ${profile.name} (${profile.email})`);
+    showSuccess(`Authenticated as ${updatedProfile.name} (${updatedProfile.email})`);
+
+    // Prompt user if no API key is saved in Firestore/profile
+    if (updatedProfile.authProvider !== "guest" && !hasAnyApiKey) {
+      setIsSettingsOpen(true);
+    }
   };
 
   const handleSignOut = async () => {
     const currentEmail = user?.email;
+    // 1. Purge all cached API keys and tokens from local state / localStorage so the next user never inherits previous keys
+    purgeAllUserDataAndLocalState();
+
+    // 2. Sign out from Firebase Auth
+    await signOutFirebase();
+
+    // 3. Clear all workspace memory
     setUser(null);
     setSessions([]);
     setMessagesMap({});
     setActiveSessionId("");
-    await signOutSupabase();
-    clearUser();
     setShowProfileMenu(false);
     setIsAuthModalOpen(true);
-    showSuccess(`Signed out from ${currentEmail || 'account'}`);
+    showSuccess(`Signed out from ${currentEmail || "account"}. Local keys purged.`);
   };
 
   // Create a new Chat Session
@@ -244,6 +409,10 @@ export default function Index() {
       return copy;
     });
 
+    if (user && user.authProvider !== "guest" && user.id) {
+      deleteSessionFromFirestore(user.id, id);
+    }
+
     if (activeSessionId === id) {
       const remaining = sessions.filter((s) => s.id !== id);
       if (remaining.length > 0) {
@@ -257,6 +426,9 @@ export default function Index() {
 
   // Clear all sessions for active account
   const handleClearAll = () => {
+    if (user && user.authProvider !== "guest" && user.id) {
+      clearAllUserSessionsFromFirestore(user.id);
+    }
     setSessions([]);
     setMessagesMap({});
     const userKey = getUserStorageKey(user?.email);
@@ -299,132 +471,140 @@ export default function Index() {
   const handleRegenerateMessage = async (msgId: string) => {
     if (!activeSessionId || isGenerating) return;
 
-    const sessionMsgs = messagesMap[activeSessionId] || [];
-    const targetIdx = sessionMsgs.findIndex((m) => m.id === msgId);
-    if (targetIdx === -1) return;
+    try {
+      const sessionMsgs = messagesMap[activeSessionId] || [];
+      const targetIdx = sessionMsgs.findIndex((m) => m?.id === msgId);
+      if (targetIdx === -1) return;
 
-    let userPrompt = "";
-    let cutIdx = targetIdx;
+      let userPrompt = "";
+      let cutIdx = targetIdx;
 
-    if (sessionMsgs[targetIdx].sender === "user") {
-      userPrompt = sessionMsgs[targetIdx].text;
-      cutIdx = targetIdx + 1;
-    } else {
-      const prevUserMsg = sessionMsgs.slice(0, targetIdx).reverse().find((m) => m.sender === "user");
-      if (prevUserMsg) {
-        userPrompt = prevUserMsg.text;
+      if (sessionMsgs[targetIdx]?.sender === "user") {
+        userPrompt = sessionMsgs[targetIdx]?.text || "";
+        cutIdx = targetIdx + 1;
+      } else {
+        const prevUserMsg = sessionMsgs.slice(0, targetIdx).reverse().find((m) => m?.sender === "user");
+        if (prevUserMsg) {
+          userPrompt = prevUserMsg.text || "";
+        }
+        cutIdx = targetIdx;
       }
-      cutIdx = targetIdx;
-    }
 
-    if (!userPrompt.trim()) {
-      showError("No preceding user prompt found to regenerate.");
-      return;
-    }
-
-    const updatedHistory = sessionMsgs.slice(0, cutIdx);
-    const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const aiMsgId = `ai_${Date.now()}`;
-
-    const aiMsgPlaceholder: ChatMessageData = {
-      id: aiMsgId,
-      sender: "assistant",
-      text: "",
-      timestamp,
-      modelUsed: selectedModel,
-      isStreaming: true,
-    };
-
-    setMessagesMap((prev) => ({
-      ...prev,
-      [activeSessionId]: [...updatedHistory, aiMsgPlaceholder],
-    }));
-
-    setIsGenerating(true);
-    showSuccess("Regenerating AI response...");
-
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-
-    let regenChunkBuffer = "";
-    let regenRafId: number | null = null;
-
-    const flushRegenBuffer = () => {
-      if (regenChunkBuffer.length > 0) {
-        const textToFlush = regenChunkBuffer;
-        regenChunkBuffer = "";
-        setMessagesMap((prev) => {
-          const sMsgs = prev[activeSessionId] || [];
-          return {
-            ...prev,
-            [activeSessionId]: sMsgs.map((m) => (m.id === aiMsgId ? { ...m, text: m.text + textToFlush } : m)),
-          };
-        });
+      if (!userPrompt.trim()) {
+        showError("No preceding user prompt found to regenerate.");
+        return;
       }
-      regenRafId = null;
-    };
 
-    await streamChatResponse({
-      messages: updatedHistory,
-      model: selectedModel,
-      userEmail: user?.email,
-      signal: abortController.signal,
-      onChunk: (chunkText: string) => {
-        regenChunkBuffer += chunkText;
-        if (regenRafId === null) {
-          regenRafId = requestAnimationFrame(flushRegenBuffer);
+      const updatedHistory = sessionMsgs.slice(0, cutIdx);
+      const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const aiMsgId = `ai_${Date.now()}`;
+      const targetSessId = activeSessionId;
+
+      const aiMsgPlaceholder: ChatMessageData = {
+        id: aiMsgId,
+        sender: "assistant",
+        text: "",
+        timestamp,
+        modelUsed: selectedModel,
+        isStreaming: true,
+      };
+
+      setMessagesMap((prev) => ({
+        ...prev,
+        [targetSessId]: [...updatedHistory, aiMsgPlaceholder],
+      }));
+
+      setIsGenerating(true);
+      showSuccess("Regenerating AI response...");
+
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
+
+      let regenChunkBuffer = "";
+      let regenRafId: number | null = null;
+
+      const flushRegenBuffer = () => {
+        if (regenChunkBuffer.length > 0) {
+          const textToFlush = regenChunkBuffer;
+          regenChunkBuffer = "";
+          setMessagesMap((prev) => {
+            const sMsgs = prev[targetSessId] || [];
+            return {
+              ...prev,
+              [targetSessId]: sMsgs.map((m) => (m?.id === aiMsgId ? { ...m, text: (m.text || "") + textToFlush } : m)),
+            };
+          });
         }
-      },
-      onComplete: () => {
-        if (regenRafId !== null) {
-          cancelAnimationFrame(regenRafId);
-          regenRafId = null;
-        }
-        const remaining = regenChunkBuffer;
-        regenChunkBuffer = "";
-        setIsGenerating(false);
-        abortControllerRef.current = null;
-        setMessagesMap((prev) => {
-          const sMsgs = prev[activeSessionId] || [];
-          return {
-            ...prev,
-            [activeSessionId]: sMsgs.map((m) =>
-              m.id === aiMsgId
-                ? { ...m, text: remaining ? m.text + remaining : m.text, isStreaming: false }
-                : m
-            ),
-          };
-        });
-      },
-      onError: (errMsg: string) => {
-        if (regenRafId !== null) {
-          cancelAnimationFrame(regenRafId);
-          regenRafId = null;
-        }
-        const remaining = regenChunkBuffer;
-        regenChunkBuffer = "";
-        setIsGenerating(false);
-        abortControllerRef.current = null;
-        showError(errMsg);
-        setMessagesMap((prev) => {
-          const sMsgs = prev[activeSessionId] || [];
-          return {
-            ...prev,
-            [activeSessionId]: sMsgs.map((m) =>
-              m.id === aiMsgId
-                ? {
-                    ...m,
-                    isStreaming: false,
-                    text: (remaining ? m.text + remaining : m.text)
-                      ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ Stream error: ${errMsg}`
-                      : `⚠️ Error: ${errMsg}`,
-                  }
-                : m
-            ),
-          };
-        });
-      },
-    });
+        regenRafId = null;
+      };
+
+      await streamChatResponse({
+        messages: updatedHistory,
+        model: selectedModel,
+        userEmail: user?.email,
+        signal: abortController.signal,
+        onChunk: (chunkText: string) => {
+          regenChunkBuffer += chunkText;
+          if (regenRafId === null) {
+            regenRafId = requestAnimationFrame(flushRegenBuffer);
+          }
+        },
+        onComplete: () => {
+          if (regenRafId !== null) {
+            cancelAnimationFrame(regenRafId);
+            regenRafId = null;
+          }
+          const remaining = regenChunkBuffer;
+          regenChunkBuffer = "";
+          setIsGenerating(false);
+          abortControllerRef.current = null;
+          setMessagesMap((prev) => {
+            const sMsgs = prev[targetSessId] || [];
+            return {
+              ...prev,
+              [targetSessId]: sMsgs.map((m) =>
+                m?.id === aiMsgId
+                  ? { ...m, text: remaining ? (m.text || "") + remaining : m.text, isStreaming: false }
+                  : m
+              ),
+            };
+          });
+        },
+        onError: (errMsg: string) => {
+          if (regenRafId !== null) {
+            cancelAnimationFrame(regenRafId);
+            regenRafId = null;
+          }
+          const remaining = regenChunkBuffer;
+          regenChunkBuffer = "";
+          setIsGenerating(false);
+          abortControllerRef.current = null;
+          showError(errMsg);
+          setMessagesMap((prev) => {
+            const sMsgs = prev[targetSessId] || [];
+            return {
+              ...prev,
+              [targetSessId]: sMsgs.map((m) =>
+                m?.id === aiMsgId
+                  ? {
+                      ...m,
+                      isStreaming: false,
+                      text: (remaining ? (m.text || "") + remaining : (m.text || ""))
+                        ? `${remaining ? (m.text || "") + remaining : (m.text || "")}\n\n⚠️ Stream error: ${errMsg}`
+                        : `⚠️ Error: ${errMsg}`,
+                    }
+                  : m
+              ),
+            };
+          });
+        },
+      });
+    } catch (err: unknown) {
+      console.error("[Nexus] handleRegenerateMessage unexpected exception:", err);
+      setIsGenerating(false);
+      abortControllerRef.current = null;
+      showError(err instanceof Error ? err.message : "Failed to regenerate response");
+    }
   };
 
   // Handle Stop Streaming Generation
@@ -441,69 +621,83 @@ export default function Index() {
     userText: string,
     attachedFiles: Array<{ name: string; type: string; dataUrl: string; textContent?: string }> = []
   ) => {
-    if (!activeSessionId) return;
+    let targetSessionId = activeSessionId;
+    if (!targetSessionId) {
+      const newId = `session_${Date.now()}`;
+      targetSessionId = newId;
+      const newSession: ChatSession = {
+        id: newId,
+        title: userText.slice(0, 28) || "New Conversation",
+        lastModified: "Just now",
+        messagesCount: 1,
+        model: selectedModel,
+      };
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSessionId(newId);
+    }
 
-    const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    try {
+      const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-    // Extract text from document/code file attachments if present
-    let formattedText = userText;
-    attachedFiles.forEach((file) => {
-      if (file.textContent) {
-        formattedText += `\n\n--- Attached File Context: ${file.name} ---\n\`\`\`\n${file.textContent}\n\`\`\`\n`;
-      }
-    });
-
-    // Create User Message
-    const userMsg: ChatMessageData = {
-      id: `usr_${Date.now()}`,
-      sender: "user",
-      text: formattedText,
-      timestamp,
-      files: attachedFiles.length > 0 ? attachedFiles : undefined,
-    };
-
-    // Update active session messages
-    const currentMsgs = messagesMap[activeSessionId] || [];
-    const updatedUserMsgs = [...currentMsgs, userMsg];
-    const activeSession = sessions.find((s) => s.id === activeSessionId);
-    const isGenericTitle =
-      !activeSession ||
-      activeSession.title === "New Agent Chat" ||
-      activeSession.title === "New Chat" ||
-      activeSession.title === "New Conversation" ||
-      activeSession.title.startsWith("New ");
-    const isFirstMessage = currentMsgs.length === 0 || isGenericTitle;
-
-    setMessagesMap((prev) => ({
-      ...prev,
-      [activeSessionId]: updatedUserMsgs,
-    }));
-
-    // Immediate temporary fallback title
-    setSessions((prev) =>
-      prev.map((s) => {
-        if (s.id === activeSessionId) {
-          return {
-            ...s,
-            title: isGenericTitle ? (userText.slice(0, 28) || "Chat Session") : s.title,
-            messagesCount: updatedUserMsgs.length,
-          };
-        }
-        return s;
-      })
-    );
-
-    // Asynchronous background AI Smart Titling for session
-    if (isFirstMessage) {
-      const targetSessId = activeSessionId;
-      generateSmartTitle(userText, user?.email).then((smartTitle) => {
-        if (smartTitle && smartTitle !== "New Conversation" && smartTitle !== "New Chat") {
-          setSessions((prev) =>
-            prev.map((s) => (s.id === targetSessId ? { ...s, title: smartTitle } : s))
-          );
+      // Extract text from document/code file attachments if present
+      let formattedText = userText;
+      attachedFiles.forEach((file) => {
+        if (file?.textContent) {
+          formattedText += `\n\n--- Attached File Context: ${file.name} ---\n\`\`\`\n${file.textContent}\n\`\`\`\n`;
         }
       });
-    }
+
+      // Create User Message
+      const userMsg: ChatMessageData = {
+        id: `usr_${Date.now()}`,
+        sender: "user",
+        text: formattedText,
+        timestamp,
+        files: attachedFiles.length > 0 ? attachedFiles : undefined,
+      };
+
+      // Update active session messages
+      const currentMsgs = messagesMap[targetSessionId] || [];
+      const updatedUserMsgs = [...currentMsgs, userMsg];
+      const activeSession = sessions.find((s) => s.id === targetSessionId);
+      const isGenericTitle =
+        !activeSession ||
+        activeSession.title === "New Agent Chat" ||
+        activeSession.title === "New Chat" ||
+        activeSession.title === "New Conversation" ||
+        activeSession.title.startsWith("New ");
+      const isFirstMessage = currentMsgs.length === 0 || isGenericTitle;
+
+      setMessagesMap((prev) => ({
+        ...prev,
+        [targetSessionId]: updatedUserMsgs,
+      }));
+
+      // Immediate temporary fallback title
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.id === targetSessionId) {
+            return {
+              ...s,
+              title: isGenericTitle ? (userText.slice(0, 28) || "Chat Session") : s.title,
+              messagesCount: updatedUserMsgs.length,
+            };
+          }
+          return s;
+        })
+      );
+
+      // Asynchronous background AI Smart Titling for session
+      if (isFirstMessage) {
+        const sessIdToTitle = targetSessionId;
+        generateSmartTitle(userText, user?.email).then((smartTitle) => {
+          if (smartTitle && smartTitle !== "New Conversation" && smartTitle !== "New Chat") {
+            setSessions((prev) =>
+              prev.map((s) => (s.id === sessIdToTitle ? { ...s, title: smartTitle } : s))
+            );
+          }
+        }).catch((e) => console.warn("Smart title background error:", e));
+      }
 
     const trimmedText = userText.trim();
 
@@ -823,14 +1017,14 @@ export default function Index() {
         const textToFlush = sendChunkBuffer;
         sendChunkBuffer = "";
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
-                  text: m.text + textToFlush,
+                  text: (m.text || "") + textToFlush,
                 };
               }
               return m;
@@ -863,14 +1057,14 @@ export default function Index() {
         setIsGenerating(false);
         abortControllerRef.current = null;
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) =>
+            [targetSessionId]: sessionMsgs.map((m) =>
               m.id === aiMsgId
                 ? {
                     ...m,
-                    text: remaining ? m.text + remaining : m.text,
+                    text: remaining ? (m.text || "") + remaining : (m.text || ""),
                     isStreaming: false,
                   }
                 : m
@@ -889,16 +1083,16 @@ export default function Index() {
         abortControllerRef.current = null;
         showError(errMsg);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
                   isStreaming: false,
-                  text: (remaining ? m.text + remaining : m.text)
-                    ? `${remaining ? m.text + remaining : m.text}\n\n⚠️ Stream error: ${errMsg}`
+                  text: (remaining ? (m.text || "") + remaining : (m.text || ""))
+                    ? `${remaining ? (m.text || "") + remaining : (m.text || "")}\n\n⚠️ Stream error: ${errMsg}`
                     : `⚠️ Error: ${errMsg}`,
                 };
               }
@@ -908,6 +1102,12 @@ export default function Index() {
         });
       },
     });
+    } catch (err: unknown) {
+      console.error("[Nexus] handleSendMessage unexpected exception caught:", err);
+      setIsGenerating(false);
+      abortControllerRef.current = null;
+      showError(err instanceof Error ? err.message : "Failed to process message");
+    }
   };
 
   const currentMessages = messagesMap[activeSessionId] || [];
@@ -967,6 +1167,7 @@ export default function Index() {
           isSidebarOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
           onOpenCapabilities={() => setIsCapabilitiesOpen(true)}
+          onOpenWorkspaceTools={() => setIsWorkspaceToolsOpen(true)}
           onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           onOpenAuth={() => setIsAuthModalOpen(true)}
@@ -987,28 +1188,37 @@ export default function Index() {
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="flex-1 flex flex-col min-h-0 min-w-0"
           >
-            <ChatArea
-              messages={currentMessages}
-              isGenerating={isGenerating}
-              onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
-              onSelectModel={setSelectedModel}
-              brandName={BRAND_NAME}
-              sessionTitle={sessions.find((s) => s.id === activeSessionId)?.title || "Active Workspace Chat"}
-              selectedModel={selectedModel}
-              userEmail={user?.email}
-              userName={user?.name || "Aarnav"}
-              onRegenerateMessage={handleRegenerateMessage}
-              onDeleteMessage={handleDeleteSingleMessage}
-              onClearChat={() => {
-                if (confirm("Are you sure you want to clear the active conversation thread?")) {
-                  setMessagesMap((prev) => ({
-                    ...prev,
-                    [activeSessionId]: [],
-                  }));
-                  showSuccess("Conversation thread cleared");
-                }
+            <ErrorBoundary
+              fallbackTitle="Conversation View Recovered"
+              fallbackMessage="An unexpected display issue was safely contained to preserve your conversation and avoid a black screen."
+              onReset={() => {
+                // Restore state gracefully
+                setIsGenerating(false);
               }}
-            />
+            >
+              <ChatArea
+                messages={currentMessages}
+                isGenerating={isGenerating}
+                onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
+                onSelectModel={setSelectedModel}
+                brandName={BRAND_NAME}
+                sessionTitle={sessions.find((s) => s.id === activeSessionId)?.title || "Active Workspace Chat"}
+                selectedModel={selectedModel}
+                userEmail={user?.email}
+                userName={user?.name || "Aarnav"}
+                onRegenerateMessage={handleRegenerateMessage}
+                onDeleteMessage={handleDeleteSingleMessage}
+                onClearChat={() => {
+                  if (confirm("Are you sure you want to clear the active conversation thread?")) {
+                    setMessagesMap((prev) => ({
+                      ...prev,
+                      [activeSessionId]: [],
+                    }));
+                    showSuccess("Conversation thread cleared");
+                  }
+                }}
+              />
+            </ErrorBoundary>
           </motion.div>
         </AnimatePresence>
 
@@ -1029,12 +1239,23 @@ export default function Index() {
         </div>
       </div>
 
+      {/* Google Workspace Tools Modal */}
+      <NexusWorkspaceToolsModal
+        isOpen={isWorkspaceToolsOpen}
+        onClose={() => setIsWorkspaceToolsOpen(false)}
+        onInsertToChat={(text) => {
+          handleSendMessage(text);
+          setIsWorkspaceToolsOpen(false);
+        }}
+      />
+
       {/* Settings Modal (BYOK Key Manager) */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         brandName={BRAND_NAME}
         userEmail={user?.email}
+        userId={user?.id}
       />
 
       {/* Zero-Auth Cross-Account Export Modal */}

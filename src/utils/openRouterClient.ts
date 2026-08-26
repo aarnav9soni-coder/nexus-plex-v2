@@ -74,18 +74,11 @@ export function resolveModelMapping(requestedModel: string = ""): {
 }
 
 /**
- * Gets effective OpenRouter API key from user BYOK storage, settings, or env
+ * Gets effective OpenRouter API key strictly from user account storage
  */
 export function getEffectiveOpenRouterKey(userEmail?: string): string {
   const userKeys = getStoredApiKeys(userEmail);
-  return (
-    userKeys.openrouter?.trim() ||
-    localStorage.getItem("nexus_byok_openrouter")?.trim() ||
-    localStorage.getItem("openrouter_api_key")?.trim() ||
-    localStorage.getItem("openrouter_key")?.trim() ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_OPENROUTER_API_KEY) ||
-    ""
-  );
+  return userKeys.openrouter?.trim() || "";
 }
 
 /**

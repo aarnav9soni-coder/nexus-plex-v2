@@ -1,18 +1,19 @@
 /**
  * Dual-Mode Voice Transcription & Audio Visualizer Hook - Nexus Plex
  * Engineered for high-fidelity speech recognition, live interim transcripts,
- * real-time frequency analysis, and dual-mode termination (Paste & Edit vs Auto-Send).
+ * real-time frequency analysis, auto-formatting, and clean state resets.
  */
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { showError } from "@/utils/toast";
-import { AudioBufferRecorder, transcribeAudioBlob } from "@/utils/voiceEngine";
+import { AudioBufferRecorder, transcribeAudioBlob, formatSpeechTranscript } from "@/utils/voiceEngine";
 
 export interface VoiceInputOptions {
   lang?: string;
   userEmail?: string;
   continuous?: boolean;
   interimResults?: boolean;
+  silenceDetection?: boolean;
   onInterimTranscript?: (text: string) => void;
   onFinalTranscript?: (text: string) => void;
   onChunk?: (chunk: string, fullTranscript: string) => void;
@@ -60,6 +61,7 @@ export function useVoiceInput(): UseVoiceInputReturn {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const restartTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const isSupported =
     typeof window !== "undefined" &&
@@ -74,27 +76,39 @@ export function useVoiceInput(): UseVoiceInputReturn {
     isComponentMounted.current = true;
     return () => {
       isComponentMounted.current = false;
+      isListeningRef.current = false;
+      if (restartTimeoutRef.current) {
+        clearTimeout(restartTimeoutRef.current);
+      }
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
       }
       if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
+        mediaStreamRef.current = null;
       }
       if (audioContextRef.current && audioContextRef.current.state !== "closed") {
         audioContextRef.current.close().catch(() => {});
+        audioContextRef.current = null;
       }
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
         } catch {}
+        recognitionRef.current = null;
       }
       if (recorderRef.current) {
-        recorderRef.current.stop().catch(() => {});
+        recorderRef.current.cleanup();
+        recorderRef.current = null;
       }
     };
   }, []);
 
-  // Request microphone access
+  // Request microphone access with high quality acoustic processing
   const requestMicAccess = useCallback(async (): Promise<MediaStream | null> => {
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -172,7 +186,6 @@ export function useVoiceInput(): UseVoiceInputReturn {
         for (let i = 0; i < bandCount; i++) {
           const sliceIndex = Math.min(i * step, bufferLength - 1);
           const rawVal = dataArray[sliceIndex] / 255;
-          // Apply dynamic organic variance for ChatGPT waveform aesthetic
           const dynamicVal = Math.min(
             1,
             Math.max(0.15, rawVal * 1.4 + (Math.sin(Date.now() / 150 + i) * 0.1 + 0.1))
@@ -204,8 +217,7 @@ export function useVoiceInput(): UseVoiceInputReturn {
     try {
       const recognition = new SpeechRecognition();
       recognition.continuous = options?.continuous !== false;
-      // Default to false for high-accuracy direct prompt insertion, or true if requested
-      recognition.interimResults = options?.interimResults === true;
+      recognition.interimResults = options?.interimResults !== false;
       recognition.lang = options?.lang || "en-US";
       recognition.maxAlternatives = 1;
 
@@ -216,7 +228,7 @@ export function useVoiceInput(): UseVoiceInputReturn {
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           const transcriptChunk = res[0].transcript;
-          if (res.isFinal || recognition.interimResults === false) {
+          if (res.isFinal) {
             finalChunk += transcriptChunk;
           } else {
             interim += transcriptChunk;
@@ -224,21 +236,21 @@ export function useVoiceInput(): UseVoiceInputReturn {
         }
 
         if (finalChunk) {
-          const trimmedChunk = finalChunk.trim();
-          accumulatedTranscriptRef.current = (
-            accumulatedTranscriptRef.current +
-            " " +
-            trimmedChunk
-          ).trim();
-          if (isComponentMounted.current) {
-            setTranscript(accumulatedTranscriptRef.current);
-            setInterimTranscript("");
-          }
-          if (options?.onChunk) {
-            options.onChunk(trimmedChunk, accumulatedTranscriptRef.current);
-          }
-          if (options?.onFinalTranscript) {
-            options.onFinalTranscript(accumulatedTranscriptRef.current);
+          const formattedChunk = formatSpeechTranscript(finalChunk);
+          if (formattedChunk) {
+            accumulatedTranscriptRef.current = formatSpeechTranscript(
+              accumulatedTranscriptRef.current + " " + formattedChunk
+            );
+            if (isComponentMounted.current) {
+              setTranscript(accumulatedTranscriptRef.current);
+              setInterimTranscript("");
+            }
+            if (options?.onChunk) {
+              options.onChunk(formattedChunk, accumulatedTranscriptRef.current);
+            }
+            if (options?.onFinalTranscript) {
+              options.onFinalTranscript(accumulatedTranscriptRef.current);
+            }
           }
         }
 
@@ -252,7 +264,12 @@ export function useVoiceInput(): UseVoiceInputReturn {
       };
 
       recognition.onerror = (event: any) => {
-        console.warn("[VoiceInput] Speech recognition event error:", event.error);
+        // Ignore benign transient speech end events
+        if (event.error === "no-speech") {
+          // If still listening, do not crash or abort
+          return;
+        }
+
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           if (isComponentMounted.current) {
             setErrorMessage("Microphone permission denied.");
@@ -265,11 +282,16 @@ export function useVoiceInput(): UseVoiceInputReturn {
       };
 
       recognition.onend = () => {
-        // If continuous recognition was requested and user is still speaking, restart
+        // If continuous recognition was requested and user is still actively listening, auto-restart cleanly
         if (isListeningRef.current && recognitionRef.current) {
-          try {
-            recognition.start();
-          } catch {}
+          if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+          restartTimeoutRef.current = setTimeout(() => {
+            if (isListeningRef.current && recognitionRef.current) {
+              try {
+                recognitionRef.current.start();
+              } catch {}
+            }
+          }, 150);
         }
       };
 
@@ -313,9 +335,14 @@ export function useVoiceInput(): UseVoiceInputReturn {
       // 3. Start In-Memory Audio Buffer Recorder (for Whisper/Gemini fallback)
       try {
         const recorder = new AudioBufferRecorder({
-          language: options?.lang || "en",
+          language: options?.lang || "en-US",
           userEmail: options?.userEmail,
-          silenceThresholdMs: 4000,
+          silenceThresholdMs: 3500,
+          onSilenceDetected: () => {
+            if (options?.silenceDetection) {
+              // Could trigger auto-finalize if silence detection is requested
+            }
+          },
         });
         await recorder.start(stream);
         recorderRef.current = recorder;
@@ -339,18 +366,14 @@ export function useVoiceInput(): UseVoiceInputReturn {
     [requestMicAccess, startAudioAnalysis, initSpeechRecognition]
   );
 
-  // Internal helper to stop recording and compute final text
+  // Internal helper to stop recording, perform cleanup, and compute final formatted text
   const finalizeRecording = useCallback(async (): Promise<string> => {
-    if (!isListeningRef.current) {
-      return (
-        accumulatedTranscriptRef.current ||
-        currentInterimRef.current ||
-        transcript ||
-        ""
-      ).trim();
-    }
-
     isListeningRef.current = false;
+
+    if (restartTimeoutRef.current) {
+      clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
+    }
 
     if (isComponentMounted.current) {
       setIsListening(false);
@@ -370,12 +393,14 @@ export function useVoiceInput(): UseVoiceInputReturn {
       recognitionRef.current = null;
     }
 
-    let recognizedText = (
+    const rawRecognizedText = (
       accumulatedTranscriptRef.current +
       (currentInterimRef.current ? " " + currentInterimRef.current : "")
     ).trim();
 
-    // If local speech recognition was empty or short, run high-fidelity server STT
+    let recognizedText = formatSpeechTranscript(rawRecognizedText);
+
+    // If local speech recognition was empty, run high-fidelity server STT
     if (!recognizedText && recorderRef.current) {
       try {
         const audioBlob = await recorderRef.current.stop();
@@ -384,25 +409,31 @@ export function useVoiceInput(): UseVoiceInputReturn {
             language: activeOptionsRef.current?.lang || "en",
             userEmail: activeOptionsRef.current?.userEmail,
           });
-          recognizedText = (sttResult.transcript || sttResult.text || "").trim();
+          recognizedText = formatSpeechTranscript(sttResult.transcript || sttResult.text || "");
         }
       } catch (err) {
         console.warn("[VoiceInput] Server transcription error:", err);
       }
       recorderRef.current = null;
     } else if (recorderRef.current) {
-      recorderRef.current.stop().catch(() => {});
+      recorderRef.current.cleanup();
       recorderRef.current = null;
     }
 
-    // Stop all media tracks
+    // Cleanly stop all media tracks
     if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
       mediaStreamRef.current = null;
     }
 
+    // Close audio context
     if (audioContextRef.current && audioContextRef.current.state !== "closed") {
       audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
     }
 
     if (isComponentMounted.current) {
@@ -414,25 +445,27 @@ export function useVoiceInput(): UseVoiceInputReturn {
     }
 
     return recognizedText;
-  }, [transcript]);
+  }, []);
 
-  // Mode A: Stop recording, populate prompt as editable text, cancel auto-submit
+  // Stop recording, format text, return string
   const stopListening = useCallback(async (): Promise<string> => {
-    const finalResult = await finalizeRecording();
-    return finalResult;
+    return await finalizeRecording();
   }, [finalizeRecording]);
 
-  // Mode B: Stop recording immediately and return string ready for direct submission
   const stopAndSubmit = useCallback(async (): Promise<string> => {
-    const finalResult = await finalizeRecording();
-    return finalResult;
+    return await finalizeRecording();
   }, [finalizeRecording]);
 
   // Cancel and discard recording
   const cancelListening = useCallback(() => {
     isListeningRef.current = false;
+    if (restartTimeoutRef.current) {
+      clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
+    }
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
     }
     if (recognitionRef.current) {
       try {
@@ -441,12 +474,20 @@ export function useVoiceInput(): UseVoiceInputReturn {
       recognitionRef.current = null;
     }
     if (recorderRef.current) {
-      recorderRef.current.stop().catch(() => {});
+      recorderRef.current.cleanup();
       recorderRef.current = null;
     }
     if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
       mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
     }
     accumulatedTranscriptRef.current = "";
     currentInterimRef.current = "";
@@ -457,6 +498,7 @@ export function useVoiceInput(): UseVoiceInputReturn {
       setTranscript("");
       setInterimTranscript("");
       setAudioLevel(0);
+      setFrequencyBands([0.2, 0.4, 0.6, 0.8, 0.5, 0.3, 0.7, 0.9, 0.4, 0.6, 0.3, 0.5]);
     }
   }, []);
 

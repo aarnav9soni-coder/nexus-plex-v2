@@ -1,0 +1,65 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // User profile validation
+    function isValidUser(data) {
+      return data.id is string &&
+             data.name is string && data.name.size() <= 100 &&
+             data.email is string && data.email.size() <= 150;
+    }
+
+    // Chat session validation
+    function isValidSession(data) {
+      return data.id is string &&
+             data.title is string && data.title.size() <= 200;
+    }
+
+    // Chat message validation
+    function isValidMessage(data) {
+      return data.id is string &&
+             data.sender is string && (data.sender == 'user' || data.sender == 'ai' || data.sender == 'system') &&
+             data.text is string && data.text.size() <= 500000;
+    }
+
+    // User document rules
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // User chat sessions subcollection
+      match /sessions/{sessionId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSession(request.resource.data);
+        allow delete: if isOwner(userId);
+
+        // Messages inside session
+        match /messages/{messageId} {
+          allow get, list: if isOwner(userId);
+          allow create, update: if isOwner(userId) && isValidMessage(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+      }
+    }
+  }
+}

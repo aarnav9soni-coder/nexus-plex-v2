@@ -526,14 +526,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {/* Messages Stream Container (Max-Width Constrained like Gemini) */}
         <div className="max-w-3xl mx-auto space-y-6">
           <AnimatePresence initial={false}>
-            {messages.map((msg, index) => {
-              const isUser = msg.sender === "user";
-              const isCurrentlyGenerating = !isUser && (msg.isStreaming || (isGenerating && index === messages.length - 1));
-              const hasNoContentYet = !msg.text.trim() && !msg.generatedImage && !msg.generatedVideo && !msg.generatedAudio && !msg.generatedSlideDeck;
+            {messages.filter(Boolean).map((msg, index) => {
+              const isUser = msg?.sender === "user";
+              const isCurrentlyGenerating = !isUser && (msg?.isStreaming || (isGenerating && index === messages.length - 1));
+              const msgText = typeof msg?.text === "string" ? msg.text : "";
+              const hasNoContentYet = !msgText.trim() && !msg?.generatedImage && !msg?.generatedVideo && !msg?.generatedAudio && !msg?.generatedSlideDeck;
 
               return (
                 <motion.div
-                  key={msg.id}
+                  key={msg?.id || `msg_${index}`}
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
@@ -569,32 +570,32 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                         </span>
                         {!isUser && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#131A2A] border border-[#1E2638] text-slate-300">
-                            {getModelBadgeLabel(msg.modelUsed || selectedModel)}
+                            {getModelBadgeLabel(msg?.modelUsed || selectedModel)}
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] opacity-70 shrink-0">{msg.timestamp}</span>
+                      <span className="text-[10px] opacity-70 shrink-0">{msg?.timestamp || ""}</span>
                     </div>
 
                     {/* Real-time active generation indicator badge */}
                     {isCurrentlyGenerating && (
-                      <GenerationIndicatorBadge commandType={msg.commandType} text={msg.text} />
+                      <GenerationIndicatorBadge commandType={msg?.commandType} text={msgText} />
                     )}
 
                     {/* Skeletons while compiling or empty */}
                     {isCurrentlyGenerating && hasNoContentYet && (
-                      <GenerationSkeletonCard commandType={msg.commandType} />
+                      <GenerationSkeletonCard commandType={msg?.commandType} />
                     )}
 
                     {/* File Attachment Previews */}
-                    {msg.files && msg.files.length > 0 && (
+                    {msg?.files && msg.files.length > 0 && (
                       <div className="flex flex-wrap gap-2 mb-3">
                         {msg.files.map((file, idx) => (
                           <div
                             key={idx}
                             className="flex items-center gap-2 p-2 rounded-xl bg-[#080B11] border border-[#1E2638] max-w-xs"
                           >
-                            {file.type.startsWith("image/") ? (
+                            {file?.type?.startsWith("image/") ? (
                               <img
                                 src={file.dataUrl}
                                 alt={file.name}
@@ -603,7 +604,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             ) : (
                               <FileText className="w-8 h-8 text-[#06B6D4] shrink-0" />
                             )}
-                            <span className="text-xs text-white truncate">{file.name}</span>
+                            <span className="text-xs text-white truncate">{file?.name || "attachment"}</span>
                           </div>
                         ))}
                       </div>
@@ -611,11 +612,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
                     {/* Markdown / Text Body or Universal Error Action Card */}
                     {(() => {
-                      const trimmed = msg.text.trim();
+                      const trimmed = msgText.trim();
                       if (!trimmed) return null;
 
                       const isRawError =
-                        msg.isError ||
+                        msg?.isError ||
                         trimmed.startsWith("⚠️") ||
                         trimmed.startsWith('{ "error"') ||
                         trimmed.startsWith('{"error"') ||
@@ -754,14 +755,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                               },
                             }}
                           >
-                            {sanitizeResponseText(msg.text)}
+                            {sanitizeResponseText(msgText)}
                           </ReactMarkdown>
                         </div>
                       );
                     })()}
 
                     {/* Generated Slide Deck Presentation */}
-                    {msg.generatedSlideDeck && (
+                    {msg?.generatedSlideDeck && (
                       <SlideDeckViewer
                         title={msg.generatedSlideDeck.title}
                         description={msg.generatedSlideDeck.description}
@@ -770,7 +771,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     )}
 
                     {/* Generated Video Player */}
-                    {msg.generatedVideo && (
+                    {msg?.generatedVideo && (
                       <VideoPlayerCard
                         prompt={msg.generatedVideo.prompt}
                         videoUrl={msg.generatedVideo.videoUrl}
@@ -788,7 +789,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     )}
 
                     {/* Generated Audio Synth Track */}
-                    {msg.generatedAudio && (
+                    {msg?.generatedAudio && (
                       <AudioPlayerCard
                         prompt={msg.generatedAudio.prompt}
                         genre={msg.generatedAudio.genre}
@@ -797,7 +798,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     )}
 
                     {/* Generated Image Art Card */}
-                    {msg.generatedImage && (
+                    {msg?.generatedImage && (
                       <ImageArtCard
                         prompt={msg.generatedImage.prompt}
                         imageUrl={msg.generatedImage.url}
@@ -808,7 +809,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     {/* Message Action Toolbar */}
                     <div className="mt-3 pt-2 border-t border-slate-800/40 flex items-center justify-between text-[11px] text-slate-400">
                       <div className="flex items-center gap-2">
-                        {msg.commandType && (
+                        {msg?.commandType && (
                           <span className="px-2 py-0.5 rounded-full bg-[#06B6D4]/10 text-[#06B6D4] border border-[#06B6D4]/30 text-[10px] font-mono">
                             {msg.commandType}
                           </span>
@@ -819,7 +820,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                         {/* Speak / TTS Button */}
                         <button
                           type="button"
-                          onClick={() => handleToggleSpeak(msg.id, msg.text)}
+                          onClick={() => handleToggleSpeak(msg.id, msgText)}
                           className="p-1.5 rounded-lg hover:bg-slate-800/80 hover:text-white transition-colors flex items-center gap-1"
                           title={speakingId === msg.id ? "Stop reading" : "Read aloud"}
                         >
@@ -833,7 +834,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                         {/* Copy Button */}
                         <button
                           type="button"
-                          onClick={() => handleCopyText(msg.id, msg.text)}
+                          onClick={() => handleCopyText(msg.id, msgText)}
                           className="p-1.5 rounded-lg hover:bg-slate-800/80 hover:text-white transition-colors flex items-center gap-1"
                           title="Copy message"
                         >
@@ -849,7 +850,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                         {isUser && (
                           <button
                             type="button"
-                            onClick={() => handleEditPrompt(msg.text)}
+                            onClick={() => handleEditPrompt(msgText)}
                             className="p-1.5 rounded-lg hover:bg-slate-800/80 hover:text-white transition-colors flex items-center gap-1"
                             title="Edit prompt in input editor"
                           >

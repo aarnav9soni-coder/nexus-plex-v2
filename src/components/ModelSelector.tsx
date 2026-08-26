@@ -64,10 +64,10 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 text-slate-400 shrink-0 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
-      {/* Floating Dropdown Menu (Opens Upwards by default to prevent viewport clipping) */}
+      {/* Floating Dropdown Menu */}
       {isOpen && (
         <div
-          className={`absolute left-0 w-72 rounded-2xl border p-1.5 shadow-2xl z-[9999] animate-in fade-in zoom-in-95 space-y-1 ${
+          className={`absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 w-72 max-w-[calc(100vw-24px)] rounded-2xl border p-1.5 shadow-2xl z-[9999] animate-in fade-in zoom-in-95 space-y-1 ${
             dropUp ? "bottom-full mb-2" : "top-full mt-2"
           }`}
           style={{

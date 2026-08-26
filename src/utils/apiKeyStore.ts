@@ -30,7 +30,25 @@ export function getStoredApiKeys(userEmail?: string): ApiKeys {
   };
 
   try {
-    // Read from primary nexus_plex_keys first
+    const activeEmail = userEmail?.trim().toLowerCase();
+
+    if (activeEmail) {
+      // Account-specific isolation: read strictly from user storage partition
+      const storageKey = getStorageKey(activeEmail);
+      const rawAccount = localStorage.getItem(storageKey);
+      if (rawAccount) {
+        const parsed = JSON.parse(rawAccount);
+        if (parsed.user_custom_api_keys) {
+          keys = { ...keys, ...parsed.user_custom_api_keys };
+        } else if (typeof parsed === "object") {
+          keys = { ...keys, ...parsed };
+        }
+      }
+      // Strictly return user's own keys - NO global/environment fallback for authenticated users
+      return keys;
+    }
+
+    // Unauthenticated / default session retrieval
     const rawGlobal = localStorage.getItem(NEXUS_PLEX_KEYS_KEY);
     if (rawGlobal) {
       const parsedGlobal = JSON.parse(rawGlobal);
@@ -38,48 +56,8 @@ export function getStoredApiKeys(userEmail?: string): ApiKeys {
         keys = { ...keys, ...parsedGlobal };
       }
     }
-
-    // Also check account-specific key if provided
-    const storageKey = getStorageKey(userEmail);
-    const rawAccount = localStorage.getItem(storageKey);
-    if (rawAccount) {
-      const parsed = JSON.parse(rawAccount);
-      if (parsed.user_custom_api_keys) {
-        keys = { ...keys, ...parsed.user_custom_api_keys };
-      } else if (typeof parsed === "object") {
-        keys = { ...keys, ...parsed };
-      }
-    }
   } catch (err) {
     console.error("Failed to read API keys from localStorage:", err);
-  }
-
-  // Fallbacks for standalone keys or legacy storage
-  if (!keys.groq) {
-    const standaloneGroq =
-      localStorage.getItem("groq_api_key") ||
-      localStorage.getItem("groq_key") ||
-      (typeof import.meta !== "undefined" && import.meta.env?.VITE_GROQ_API_KEY) ||
-      "";
-    if (standaloneGroq) keys.groq = standaloneGroq;
-  }
-
-  if (!keys.openrouter) {
-    const standaloneOr =
-      localStorage.getItem("openrouter_api_key") ||
-      localStorage.getItem("openrouter_key") ||
-      (typeof import.meta !== "undefined" && import.meta.env?.VITE_OPENROUTER_API_KEY) ||
-      "";
-    if (standaloneOr) keys.openrouter = standaloneOr;
-  }
-
-  if (!keys.gemini) {
-    const standaloneGemini =
-      localStorage.getItem("gemini_api_key") ||
-      localStorage.getItem("gemini_key") ||
-      (typeof import.meta !== "undefined" && import.meta.env?.VITE_GEMINI_API_KEY) ||
-      "";
-    if (standaloneGemini) keys.gemini = standaloneGemini;
   }
 
   return keys;
@@ -185,8 +163,16 @@ export function clearStoredApiKeys(userEmail?: string): void {
     const storageKey = getStorageKey(userEmail);
     localStorage.removeItem(storageKey);
     localStorage.removeItem("groq_api_key");
+    localStorage.removeItem("groq_key");
     localStorage.removeItem("openrouter_api_key");
+    localStorage.removeItem("openrouter_key");
     localStorage.removeItem("gemini_api_key");
+    localStorage.removeItem("gemini_key");
+    localStorage.removeItem("openai_api_key");
+    localStorage.removeItem("anthropic_api_key");
+    localStorage.removeItem("xai_api_key");
+    localStorage.removeItem("nexus_byok_key");
+    localStorage.removeItem("nexus_byok_openrouter");
 
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("nexus-api-keys-updated", { detail: {} }));

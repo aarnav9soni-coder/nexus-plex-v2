@@ -30,17 +30,11 @@ export interface GroqStreamOptions {
 }
 
 /**
- * Resolves the active Groq API Key securely from user storage or environment
+ * Resolves the active Groq API Key strictly from user account storage
  */
 export function getSafeGroqApiKey(userEmail?: string): string {
   const userKeys = getStoredApiKeys(userEmail);
-  return (
-    userKeys.groq?.trim() ||
-    localStorage.getItem("groq_api_key")?.trim() ||
-    localStorage.getItem("groq_key")?.trim() ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_GROQ_API_KEY) ||
-    ""
-  );
+  return userKeys.groq?.trim() || "";
 }
 
 /**

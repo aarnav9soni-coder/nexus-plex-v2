@@ -1,3 +1,12 @@
+export interface UserApiKeys {
+  gemini?: string;
+  openai?: string;
+  anthropic?: string;
+  xai?: string;
+  groq?: string;
+  openrouter?: string;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -7,6 +16,15 @@ export interface UserProfile {
   authProvider?: "google" | "email" | "guest";
   notificationsEnabled?: boolean;
   createdAt?: string;
+  geminiApiKey?: string;
+  openAiApiKey?: string;
+  groqApiKey?: string;
+  openRouterApiKey?: string;
+  anthropicApiKey?: string;
+  xaiApiKey?: string;
+  apiKeys?: UserApiKeys;
+  keyStatuses?: Record<string, string>;
+  updatedAt?: string;
 }
 
 export const NEXUS_AUTH_USER_KEY = "nexus_plex_auth_user";
@@ -61,6 +79,67 @@ export function clearUser(): void {
     );
   } catch (err) {
     console.error("Error clearing user from localStorage:", err);
+  }
+}
+
+/**
+ * Completely purges all cached API keys, tokens, and active session cache
+ * so the next user who logs in starts with an isolated, clean state.
+ */
+export function purgeAllUserDataAndLocalState(userEmail?: string): void {
+  try {
+    if (typeof window === "undefined") return;
+    clearUser();
+
+    const keysToPurge = [
+      "nexus_plex_keys",
+      "gemini_api_key",
+      "gemini_key",
+      "groq_api_key",
+      "groq_key",
+      "openrouter_api_key",
+      "openrouter_key",
+      "openai_api_key",
+      "anthropic_api_key",
+      "xai_api_key",
+      "nexus_byok_key",
+      "nexus_byok_openrouter",
+      "ai_workspace_oauth_token",
+      "ai_workspace_sessions_v3",
+      "ai_workspace_user_auth",
+      "nexus_plex_auth_user",
+    ];
+
+    keysToPurge.forEach((k) => {
+      localStorage.removeItem(k);
+      sessionStorage.removeItem(k);
+    });
+
+    if (userEmail) {
+      const sanitized = userEmail.trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+      localStorage.removeItem(`workspace_user_${sanitized}`);
+      localStorage.removeItem(`workspace_user_${sanitized}_sessions`);
+      localStorage.removeItem(`workspace_user_${sanitized}_msgs`);
+      localStorage.removeItem(`workspace_user_${userEmail.trim().toLowerCase()}`);
+    }
+
+    // Purge any remaining workspace user / api key entries
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith("workspace_user_") ||
+          k.includes("_keys") ||
+          k.includes("api_key") ||
+          k.includes("byok"))
+      ) {
+        localStorage.removeItem(k);
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent("nexus-api-keys-updated", { detail: {} }));
+  } catch (err) {
+    console.error("Error during total user state purge:", err);
   }
 }
 

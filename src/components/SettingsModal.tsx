@@ -40,12 +40,15 @@ import {
   getLanguageInfo,
 } from "@/utils/speechLanguages";
 import { showSuccess, showError } from "@/utils/toast";
+import { saveUserApiKeysToFirestore } from "@/lib/firebase";
+import { getStoredUser } from "@/utils/userStore";
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   brandName?: string;
   userEmail?: string;
+  userId?: string;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -53,12 +56,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   brandName = "Nexus Plex",
   userEmail,
+  userId,
 }) => {
   const [keys, setKeys] = useState<ApiKeys>({
     gemini: "",
     openai: "",
     anthropic: "",
     xai: "",
+    groq: "",
     openrouter: "",
   });
 
@@ -67,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     openai: "",
     anthropic: "",
     xai: "",
+    groq: "",
     openrouter: "",
   });
 
@@ -100,18 +106,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     try {
       const res = await testApiKey(provider, rawVal);
+      const activeUser = getStoredUser();
+      const effectiveUserId = userId || (activeUser?.authProvider !== "guest" ? activeUser?.id : undefined);
+
       if (res.status === "Verified & Active") {
         saveStoredApiKeys({ [provider]: rawVal }, userEmail, {
           [provider]: "Verified & Active",
         });
         setStatuses((prev) => ({ ...prev, [provider]: "Verified & Active" }));
-        showSuccess(`Verified & Active: ${provider.toUpperCase()} Key Connected`);
+        if (effectiveUserId) {
+          saveUserApiKeysToFirestore(
+            effectiveUserId,
+            { [provider]: rawVal },
+            { [provider]: "Verified & Active" }
+          );
+        }
+        showSuccess(`Verified & Active: ${provider.toUpperCase()} Key Connected & Synced to Firestore`);
       } else if (res.status === "Saved (Unverified)") {
         saveStoredApiKeys({ [provider]: rawVal }, userEmail, {
           [provider]: "Saved (Unverified)",
         });
         setStatuses((prev) => ({ ...prev, [provider]: "Saved (Unverified)" }));
-        showSuccess(`Saved (Unverified due to CORS check limit)`);
+        if (effectiveUserId) {
+          saveUserApiKeysToFirestore(
+            effectiveUserId,
+            { [provider]: rawVal },
+            { [provider]: "Saved (Unverified)" }
+          );
+        }
+        showSuccess(`Saved & Synced to Profile`);
       } else {
         saveStoredApiKeys({ [provider]: rawVal }, userEmail, {
           [provider]: "Refused Connection",
@@ -128,18 +151,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = () => {
     saveStoredApiKeys(keys, userEmail, statuses);
-    showSuccess("API Keys saved securely in user account storage");
+    const activeUser = getStoredUser();
+    const effectiveUserId = userId || (activeUser?.authProvider !== "guest" ? activeUser?.id : undefined);
+    if (effectiveUserId) {
+      saveUserApiKeysToFirestore(effectiveUserId, keys, statuses);
+    }
+    showSuccess("API Keys saved securely to your isolated account profile");
     onClose();
   };
 
   const handleClearAll = () => {
     if (confirm("Are you sure you want to clear all stored API keys for this account?")) {
       clearStoredApiKeys(userEmail);
+      const activeUser = getStoredUser();
+      const effectiveUserId = userId || (activeUser?.authProvider !== "guest" ? activeUser?.id : undefined);
+      if (effectiveUserId) {
+        saveUserApiKeysToFirestore(effectiveUserId, {
+          gemini: "",
+          openai: "",
+          anthropic: "",
+          xai: "",
+          groq: "",
+          openrouter: "",
+        });
+      }
       setKeys({
         gemini: "",
         openai: "",
         anthropic: "",
         xai: "",
+        groq: "",
         openrouter: "",
       });
       setStatuses({
@@ -147,9 +188,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         openai: "",
         anthropic: "",
         xai: "",
+        groq: "",
         openrouter: "",
       });
-      showSuccess("All API keys removed from user account storage");
+      showSuccess("All API keys removed from user account");
     }
   };
 
