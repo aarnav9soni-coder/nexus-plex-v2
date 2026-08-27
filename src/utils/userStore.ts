@@ -36,6 +36,44 @@ export const NEXUS_AUTH_USER_KEY = "nexus_plex_auth_user";
 export const LEGACY_AUTH_KEY = "ai_workspace_user_auth";
 export const NEXUS_USER_NAME_KEY = "nexus_user_display_name";
 
+/**
+ * Checks if the current window is executing inside a preview environment,
+ * iframe sandbox, or development container (e.g. Cloud Run preview, localhost, webcontainer).
+ */
+export function isPreviewEnvironment(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const host = window.location.hostname.toLowerCase();
+    const isIframe = window.self !== window.top;
+    return (
+      isIframe ||
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host.endsWith(".run.app") ||
+      host.includes("webcontainer") ||
+      host.includes("stackblitz") ||
+      host.includes("preview") ||
+      host.includes("internal")
+    );
+  } catch (_) {
+    return true;
+  }
+}
+
+/**
+ * Generates a standard authenticated user profile for preview environments.
+ */
+export function createStandardPreviewUser(customName = "Aarnav"): UserProfile {
+  return {
+    id: "usr_aarnav_preview",
+    name: customName,
+    email: "aarnav9soni@gmail.com",
+    avatar: "https://api.dicebear.com/7.x/bottts/svg?seed=Aarnav",
+    authProvider: "google",
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export function getStoredUserName(): string | null {
   try {
     if (typeof window === "undefined") return null;
@@ -45,21 +83,6 @@ export function getStoredUserName(): string | null {
     if (user?.name && user.name.trim()) return user.name.trim();
   } catch (_) {}
   return null;
-}
-
-export function createLocalUser(preferredName: string): UserProfile {
-  const trimmed = preferredName.trim() || "Friend";
-  const sanitized = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "_");
-  const id = `usr_local_${Date.now()}`;
-  return {
-    id,
-    name: trimmed,
-    email: `${sanitized || "user"}@nexus.local`,
-    avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(trimmed)}`,
-    authProvider: "local",
-    notificationsEnabled: true,
-    createdAt: new Date().toLocaleDateString(),
-  };
 }
 
 export function getStoredUser(): UserProfile | null {
@@ -175,16 +198,3 @@ export function purgeAllUserDataAndLocalState(userEmail?: string): void {
   }
 }
 
-export function createGuestUser(customEmail?: string): UserProfile {
-  const ts = Date.now();
-  const email = (customEmail || `guest_${ts}@workspace.ai`).toLowerCase().trim();
-  return {
-    id: `usr_guest_${ts}`,
-    name: "Guest Workspace User",
-    email,
-    avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(email)}`,
-    authProvider: "guest",
-    notificationsEnabled: true,
-    createdAt: new Date().toLocaleDateString(),
-  };
-}

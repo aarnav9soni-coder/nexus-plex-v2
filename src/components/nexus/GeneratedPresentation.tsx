@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, Maximize2, RefreshCw, ChevronLeft, ChevronRight, FileCode } from "lucide-react";
+import { Download, Maximize2, RefreshCw, ChevronLeft, ChevronRight, FileCode, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { showSuccess } from "@/utils/toast";
 import { downloadPresentation } from "@/utils/presentationGeneration";

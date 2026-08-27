@@ -160,7 +160,7 @@ export default function ChatTab() {
 
     const userMsg = { id: Date.now().toString(), sender: 'user', text: inputPrompt };
     const aiMsgId = (Date.now() + 1).toString();
-    const initialAiMsg = { id: aiMsgId, sender: 'ai', text: 'Thinking...' };
+    const initialAiMsg = { id: aiMsgId, sender: 'ai', text: '' };
 
     setMessages((prev) => [...prev, userMsg, initialAiMsg]);
 

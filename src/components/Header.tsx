@@ -5,6 +5,7 @@ import {
   User,
   LogOut,
   Sparkles,
+  AudioLines,
 } from "lucide-react";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { UserProfile } from "@/components/AuthModal";
@@ -31,6 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   brandName = "Nexus Plex",
   isSidebarOpen,
   onToggleSidebar,
+  onOpenLiveVoice,
   onOpenSettings,
   onOpenAuth,
   user,
@@ -84,8 +86,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Center: Gemini-Style Model Selector (Always centered & responsive) */}
-      <div className="flex-1 flex justify-center items-center px-2 min-w-0 max-w-[220px] sm:max-w-[280px]">
+      {/* Center: Gemini-Style Model Selector & Live Voice Mode Button */}
+      <div className="flex-1 flex justify-center items-center gap-1.5 sm:gap-2 px-1 min-w-0 max-w-[280px] sm:max-w-[340px]">
         {onSelectModel && (
           <ModelSelector
             selectedModel={selectedModel}
@@ -93,6 +95,23 @@ export const Header: React.FC<HeaderProps> = ({
             dropUp={false}
             className="origin-center"
           />
+        )}
+
+        {/* Dedicated Live Voice Mode Action Button */}
+        {onOpenLiveVoice && (
+          <button
+            type="button"
+            id="header-live-voice-btn"
+            onClick={onOpenLiveVoice}
+            className="h-9 px-2.5 sm:px-3 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-500/50 transition-all flex items-center gap-1.5 shrink-0 shadow-sm shadow-cyan-500/10 active:scale-95 touch-manipulation cursor-pointer group"
+            title="Open Live Voice Mode (Full-Duplex Speech-to-Speech)"
+          >
+            <div className="relative flex items-center justify-center">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute" />
+              <AudioLines className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
+            </div>
+            <span className="text-xs font-bold tracking-tight hidden sm:inline-block">Live Voice</span>
+          </button>
         )}
       </div>
 

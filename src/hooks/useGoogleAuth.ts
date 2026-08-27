@@ -1,50 +1,49 @@
 import { useState, useCallback } from "react";
 import { showError, showSuccess } from "@/utils/toast";
-import { UserProfile, createLocalUser, saveUser } from "@/utils/userStore";
+import { UserProfile, createStandardPreviewUser } from "@/utils/userStore";
 import { signInWithGoogle } from "@/lib/firebase";
 
 export function useGoogleAuth() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
-  const triggerLocalFallback = useCallback((customName?: string): UserProfile => {
-    setIsLoading(false);
-    const user = createLocalUser(customName || "Workspace Member");
-    saveUser(user);
-    showSuccess(`Welcome, ${user.name}!`);
-    return user;
-  }, []);
-
   const triggerGoogleSignIn = useCallback(
     async (opts?: {
       onSuccess?: (user: UserProfile) => void;
-      onFallback?: (user: UserProfile) => void;
       onDomainRestricted?: () => void;
     }) => {
       setIsLoading(true);
       try {
         const { user, error, isUnauthorizedDomain } = await signInWithGoogle();
         if (isUnauthorizedDomain) {
-          console.warn("[Google Auth] Firebase auth/unauthorized-domain detected. Falling back to local onboarding.");
           setIsLoading(false);
           if (opts?.onDomainRestricted) {
             opts.onDomainRestricted();
             return;
           }
-          if (opts?.onFallback) {
-            const fallbackUser = triggerLocalFallback();
-            opts.onFallback(fallbackUser);
+          if (opts?.onSuccess) {
+            const previewUser = createStandardPreviewUser("Aarnav");
+            opts.onSuccess(previewUser);
+            showSuccess("Continuing as Aarnav (Preview Workspace)");
             return;
           }
+          showError("Google Sign-In domain restriction detected in preview mode.");
+          return;
         }
 
         if (error || !user) {
-          console.error("Firebase Google Sign-In error:", error);
-          showError(error?.message || "Failed to sign in with Google.");
-          setIsLoading(false);
-          if (opts?.onFallback) {
-            const fallbackUser = triggerLocalFallback();
-            opts.onFallback(fallbackUser);
+          const errCode = (error as any)?.code || "";
+          const errMsg = error?.message || "";
+          if (
+            errCode === "auth/popup-closed-by-user" ||
+            errCode === "auth/cancelled-popup-request" ||
+            errMsg.includes("closed-by-user") ||
+            errMsg.includes("cancelled")
+          ) {
+            showError("Sign-in cancelled");
+          } else {
+            showError(errMsg || "Unable to authenticate with Google.");
           }
+          setIsLoading(false);
           return;
         }
 
@@ -54,23 +53,23 @@ export function useGoogleAuth() {
         }
       } catch (err: any) {
         console.error("Google sign-in exception:", err);
+        const errCode = err?.code || "";
         const errMsg = err?.message || String(err);
-        if (errMsg.includes("unauthorized-domain") || errMsg.includes("unauthorized domain")) {
-          if (opts?.onDomainRestricted) {
-            opts.onDomainRestricted();
-            return;
-          }
-        }
-        showError(errMsg || "Google sign-in encountered an error.");
-        if (opts?.onFallback) {
-          const fallbackUser = triggerLocalFallback();
-          opts.onFallback(fallbackUser);
+        if (
+          errCode === "auth/popup-closed-by-user" ||
+          errCode === "auth/cancelled-popup-request" ||
+          errMsg.includes("closed-by-user") ||
+          errMsg.includes("cancelled")
+        ) {
+          showError("Sign-in cancelled");
+        } else {
+          showError(errMsg || "Unable to authenticate with Google.");
         }
       } finally {
         setIsLoading(false);
       }
     },
-    [triggerLocalFallback]
+    []
   );
 
   return {
@@ -78,7 +77,5 @@ export function useGoogleAuth() {
     isScriptLoaded: true,
     hasValidClientId: true,
     triggerGoogleSignIn,
-    triggerLocalFallback,
   };
 }
-

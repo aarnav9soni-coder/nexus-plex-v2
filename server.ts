@@ -1,8 +1,10 @@
 import express from "express";
+import http from "http";
 import cors from "cors";
 import path from "path";
+import { WebSocketServer, WebSocket } from "ws";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Modality, LiveServerMessage } from "@google/genai";
 
 async function startServer() {
   const app = express();
@@ -16,6 +18,11 @@ async function startServer() {
     const apiKey = (userKey || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "").trim();
     return new GoogleGenAI({
       apiKey: apiKey || "placeholder-key-for-dev",
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
     });
   };
 
@@ -365,11 +372,12 @@ async function startServer() {
     if (lower.includes("grok-beta")) return "x-ai/grok-beta";
     if (lower.includes("grok") || lower.includes("xai")) return "x-ai/grok-2-1212";
     if (lower.includes("3.1-pro") || lower.includes("pro-preview")) return "gemini-3.1-pro-preview";
-    if (lower.includes("2.5-pro") || lower.includes("gemini-2.5-pro")) return "gemini-2.5-pro";
-    if (lower.includes("1.5-pro") || lower.includes("gemini-1.5-pro")) return "gemini-1.5-pro";
-    if (lower.includes("2.5-flash") || lower.includes("gemini-2.5-flash")) return "gemini-2.5-flash";
+    if (lower.includes("2.5-pro") || lower.includes("1.5-pro")) return "gemini-3.7-flash";
+    if (lower.includes("2.5-flash") || lower.includes("1.5-flash")) return "gemini-3.6-flash";
     if (lower.includes("3.6-flash") || lower.includes("3.6")) return "gemini-3.6-flash";
+    if (lower.includes("3.5-flash") || lower.includes("3.5")) return "gemini-3.5-flash";
     if (lower.includes("3.1-flash-lite") || lower.includes("flash-lite") || lower.includes("lite")) return "gemini-3.1-flash-lite";
+    if (lower.includes("flash-latest")) return "gemini-flash-latest";
     if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7")) return "gemini-3.7-flash";
 
     return trimmed;
@@ -852,21 +860,22 @@ async function startServer() {
         formattedContents.push({ role: "user", parts: [{ text: "Hello" }] });
       }
 
-      // Dynamic Gemini Model Candidate Cascade
-      const isProModel = activeModelId.includes("pro");
-      const isLiteModel = activeModelId.includes("lite");
-
+      // Dynamic Gemini Model Candidate Cascade with valid active models only
       const geminiCandidates = Array.from(
         new Set([
           activeModelId,
-          ...(isProModel
-            ? (activeModelId === "gemini-3.1-pro-preview"
-                ? ["gemini-3.1-pro-preview", "gemini-2.5-pro", "gemini-1.5-pro", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-flash-latest"]
-                : ["gemini-2.5-pro", "gemini-1.5-pro", "gemini-3.1-pro-preview", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-flash-latest"])
-            : isLiteModel
-            ? ["gemini-3.1-flash-lite", "gemini-3.7-flash", "gemini-2.5-flash", "gemini-3.6-flash", "gemini-flash-latest"]
-            : ["gemini-3.7-flash", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-2.5-flash", "gemini-1.5-pro", "gemini-3.1-flash-lite", "gemini-flash-latest"]),
+          "gemini-3.7-flash",
+          "gemini-flash-latest",
+          "gemini-3.6-flash",
+          "gemini-3.5-flash",
+          "gemini-3.1-flash-lite",
         ])
+      ).filter(
+        (m) =>
+          !m.includes("2.5") &&
+          !m.includes("1.5") &&
+          !m.includes("gemini-2.0") &&
+          !m.includes("gemini-pro")
       );
 
       const ai = getGenAI(geminiKey);
@@ -874,45 +883,53 @@ async function startServer() {
       let lastGeminiError: any = null;
 
       for (const candidateModel of geminiCandidates) {
-        try {
-          const configPayload: any = {
-            systemInstruction: sysPrompt,
-            temperature: 0.7,
-          };
-          if (
-            candidateModel.includes("3.1") ||
-            candidateModel.includes("3.7") ||
-            candidateModel.includes("flash") ||
-            candidateModel.includes("3.6") ||
-            candidateModel.includes("3.5") ||
-            candidateModel.includes("2.5") ||
-            candidateModel.includes("pro")
-          ) {
-            configPayload.thinkingConfig = {
-              thinkingBudget: 0,
+        let attempts = 0;
+        const maxAttempts = 2;
+
+        while (attempts < maxAttempts && !streamSucceeded) {
+          attempts++;
+          try {
+            const configPayload: any = {
+              systemInstruction: sysPrompt,
+              temperature: 0.7,
             };
-          }
 
-          const responseStream = await ai.models.generateContentStream({
-            model: candidateModel,
-            contents: formattedContents,
-            config: configPayload,
-          });
+            const responseStream = await ai.models.generateContentStream({
+              model: candidateModel,
+              contents: formattedContents,
+              config: configPayload,
+            });
 
-          for await (const chunk of responseStream) {
-            if (chunk.text) {
-              res.write(`data: ${JSON.stringify({ text: chunk.text })}\n\n`);
+            for await (const chunk of responseStream) {
+              if (chunk.text) {
+                res.write(`data: ${JSON.stringify({ text: chunk.text })}\n\n`);
+              }
             }
-          }
 
-          streamSucceeded = true;
-          res.write("data: [DONE]\n\n");
-          return res.end();
-        } catch (candidateErr: any) {
-          lastGeminiError = candidateErr;
-          console.warn(`[Nexus Router] Gemini candidate ${candidateModel} failed:`, candidateErr?.message || candidateErr);
-          const msg = candidateErr?.message || String(candidateErr);
-          if (msg.includes("API_KEY_INVALID") || msg.includes("PERMISSION_DENIED")) {
+            streamSucceeded = true;
+            res.write("data: [DONE]\n\n");
+            return res.end();
+          } catch (candidateErr: any) {
+            lastGeminiError = candidateErr;
+            const msg = candidateErr?.message || String(candidateErr);
+            console.warn(`[Nexus Router] Gemini candidate ${candidateModel} (attempt ${attempts}) failed:`, msg);
+
+            if (msg.includes("API_KEY_INVALID") || msg.includes("PERMISSION_DENIED")) {
+              break;
+            }
+
+            // If 503 (high demand) or 429 (rate limit) and we have another attempt, brief backoff
+            if (
+              (msg.includes("503") ||
+                msg.includes("high demand") ||
+                msg.includes("429") ||
+                msg.includes("RESOURCE_EXHAUSTED") ||
+                msg.includes("UNAVAILABLE")) &&
+              attempts < maxAttempts
+            ) {
+              await new Promise((r) => setTimeout(r, 600));
+              continue;
+            }
             break;
           }
         }
@@ -941,7 +958,25 @@ async function startServer() {
           return res.end();
         }
 
-        // If user was relying on the default server fallback key and it failed (rate limited, quota, invalid):
+        // Try streaming through open-source fallback engine so chat continues to work seamlessly
+        try {
+          console.log("[Nexus Router] Attempting seamless zero-config fallback generation...");
+          const lastUserMsg = messages.slice().reverse().find((m) => m.sender === "user")?.text || "Hello";
+          const fullFallbackPrompt = `${sysPrompt}\n\nUser: ${lastUserMsg}`;
+          const polliRes = await fetch(`https://text.pollinations.ai/${encodeURIComponent(fullFallbackPrompt)}?model=openai`);
+          if (polliRes.ok) {
+            const replyText = await polliRes.text();
+            if (replyText && replyText.trim()) {
+              res.write(`data: ${JSON.stringify({ text: replyText.trim() })}\n\n`);
+              res.write("data: [DONE]\n\n");
+              return res.end();
+            }
+          }
+        } catch (fbErr) {
+          console.warn("[Nexus Router] Fallback stream also failed:", fbErr);
+        }
+
+        // If user was relying on the default server fallback key and it failed:
         res.write(
           `data: ${JSON.stringify({
             error: "The default server key is currently unavailable or rate-limited. Please enter your personal API key to continue seamlessly.",
@@ -1825,7 +1860,207 @@ Return ONLY raw valid JSON with NO markdown formatting wrapper:
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  // Handle WebSocket Upgrade for full-duplex live voice
+  server.on("upgrade", (request, socket, head) => {
+    const urlObj = new URL(request.url || "", `http://${request.headers.host || "localhost"}`);
+    const pathname = urlObj.pathname;
+    if (
+      pathname === "/api/live-voice" ||
+      pathname === "/live-voice" ||
+      pathname === "/live" ||
+      pathname === "/api/live"
+    ) {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit("connection", ws, request);
+      });
+    }
+  });
+
+  // WebSocket Full-Duplex Speech-to-Speech Handler
+  wss.on("connection", (clientWs: WebSocket) => {
+    console.log("[Live Voice WS] Client connected to live voice stream");
+    let liveSession: any = null;
+    let isSessionActive = false;
+    let activeApiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "";
+    let currentVoice = "Zephyr";
+    let userName = "";
+
+    const sendToClient = (payload: Record<string, any>) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        try {
+          clientWs.send(JSON.stringify(payload));
+        } catch (sendErr) {
+          console.warn("[Live Voice WS] Error sending to client:", sendErr);
+        }
+      }
+    };
+
+    const initSession = async (customApiKey?: string, voice?: string, name?: string, systemPrompt?: string) => {
+      if (customApiKey && customApiKey.trim()) {
+        activeApiKey = customApiKey.trim();
+      } else {
+        activeApiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "";
+      }
+
+      if (voice) currentVoice = voice;
+      if (name) userName = name;
+
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch (_) {}
+        liveSession = null;
+      }
+
+      if (!activeApiKey) {
+        sendToClient({
+          type: "error",
+          error: "No Gemini API key available. Please add your Gemini API key in Settings.",
+        });
+        return;
+      }
+
+      const validVoiceNames = ["Puck", "Charon", "Kore", "Fenrir", "Zephyr", "Aoede"];
+      const selectedVoice = validVoiceNames.includes(currentVoice) ? currentVoice : "Zephyr";
+
+      const sysInstruction =
+        systemPrompt ||
+        `You are Nexus Plex, an ultra-responsive, low-latency live conversational AI voice assistant engineered by Aarnav.
+- Speak naturally, directly, and concisely (1 to 3 short spoken sentences per turn).
+- Avoid robotic preamble, lists, or markdown syntax.
+- Deliver fluid, conversational answers.${userName ? `\n- The user's name is ${userName}. Address them naturally when appropriate.` : ""}`;
+
+      try {
+        const ai = new GoogleGenAI({ apiKey: activeApiKey });
+        liveSession = await ai.live.connect({
+          model: "gemini-3.1-flash-live-preview",
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: selectedVoice },
+              },
+            },
+            systemInstruction: sysInstruction,
+            outputAudioTranscription: {},
+            inputAudioTranscription: {},
+          },
+          callbacks: {
+            onmessage: (message: LiveServerMessage) => {
+              // 24kHz PCM Audio delta
+              const audioChunk = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
+              if (audioChunk) {
+                sendToClient({ type: "audio", audio: audioChunk });
+              }
+
+              // Model output transcription
+              const modelTranscription =
+                message.serverContent?.modelTurn?.parts?.[0]?.text ||
+                (message.serverContent as any)?.outputAudioTranscription?.text;
+              if (modelTranscription) {
+                sendToClient({ type: "transcript", role: "model", text: modelTranscription });
+              }
+
+              // User input transcription
+              const userTranscription = (message.serverContent as any)?.inputAudioTranscription?.text;
+              if (userTranscription) {
+                sendToClient({ type: "transcript", role: "user", text: userTranscription });
+              }
+
+              // Interruption signal
+              if (message.serverContent?.interrupted) {
+                sendToClient({ type: "interrupted", interrupted: true });
+              }
+
+              // Turn completed
+              if (message.serverContent?.turnComplete) {
+                sendToClient({ type: "turnComplete" });
+              }
+            },
+            onerror: (err: any) => {
+              console.warn("[Live Voice WS] Gemini Live session error:", err?.message || err);
+              sendToClient({
+                type: "error",
+                error: err?.message || "Live session error occurred.",
+              });
+            },
+            onclose: () => {
+              console.log("[Live Voice WS] Gemini Live session closed");
+              isSessionActive = false;
+              sendToClient({ type: "status", status: "session_closed" });
+            },
+          },
+        });
+
+        isSessionActive = true;
+        sendToClient({
+          type: "ready",
+          model: "gemini-3.1-flash-live-preview",
+          voice: selectedVoice,
+        });
+      } catch (connErr: any) {
+        console.warn("[Live Voice WS] Failed to connect to Gemini Live:", connErr?.message || connErr);
+        sendToClient({
+          type: "error",
+          error: `Gemini Live connection failed: ${connErr?.message || "Check your API key and connection."}`,
+        });
+      }
+    };
+
+    clientWs.on("message", async (data: any) => {
+      try {
+        const msg = JSON.parse(data.toString());
+        if (msg.type === "init") {
+          await initSession(msg.apiKey, msg.voice, msg.userName, msg.systemInstruction);
+        } else if (msg.type === "audio" && msg.audio) {
+          // Send continuous 16kHz PCM audio chunk to model
+          if (liveSession && isSessionActive) {
+            try {
+              liveSession.sendRealtimeInput({
+                audio: {
+                  data: msg.audio,
+                  mimeType: "audio/pcm;rate=16000",
+                },
+              });
+            } catch (err: any) {
+              console.warn("[Live Voice WS] Error forwarding audio chunk to Gemini:", err?.message || err);
+            }
+          }
+        } else if (msg.type === "interrupt") {
+          // Client VAD triggered instant interruption
+          console.log("[Live Voice WS] Client-side interruption signal received");
+        } else if (msg.type === "text" && msg.text) {
+          if (liveSession && isSessionActive) {
+            liveSession.sendRealtimeInput({
+              text: msg.text,
+            });
+          }
+        }
+      } catch (parseErr) {
+        console.warn("[Live Voice WS] Failed to parse client message:", parseErr);
+      }
+    });
+
+    clientWs.on("close", () => {
+      console.log("[Live Voice WS] Client disconnected");
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch (_) {}
+        liveSession = null;
+      }
+      isSessionActive = false;
+    });
+
+    clientWs.on("error", (wsErr) => {
+      console.warn("[Live Voice WS] Client socket error:", wsErr);
+    });
+  });
+
+  server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }

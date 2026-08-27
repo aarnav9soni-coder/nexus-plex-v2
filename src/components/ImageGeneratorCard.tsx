@@ -141,13 +141,17 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
           if (!isLoading && !hasError) setShowFull(true);
         }}
       >
-        {/* Loading State */}
+        {/* Loading State - Sleek ChatGPT/Gemini inline sparkle/pulsing indicator */}
         {isLoading && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-slate-950/80">
-            <div className="w-8 h-8 rounded-full border-2 border-slate-700 border-t-[#06B6D4] animate-spin mb-3" />
-            <p className="text-xs text-slate-400 font-medium">
-              Generating image...
-            </p>
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-4 bg-slate-950/75 backdrop-blur-[2px]">
+            <div className="flex items-center gap-2 text-cyan-400">
+              <Sparkles className="w-5 h-5 animate-pulse" />
+              <div className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "300ms" }} />
+              </div>
+            </div>
           </div>
         )}
 

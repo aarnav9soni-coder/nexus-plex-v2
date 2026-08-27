@@ -261,9 +261,6 @@ export async function streamGeminiChat({
           systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
           generationConfig: {
             temperature: 0.7,
-            thinkingConfig: {
-              thinkingBudget: 0,
-            },
           },
         }),
         signal,

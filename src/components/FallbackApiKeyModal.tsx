@@ -223,10 +223,7 @@ export const FallbackApiKeyModal: React.FC<FallbackApiKeyModalProps> = ({
                         : "bg-[#141b29] border-[#1e2638] text-slate-400 hover:border-slate-700 hover:text-slate-200"
                     }`}
                   >
-                    <span className="truncate w-full text-center">{info.name.split(" ")[0]}</span>
-                    <span className="text-[9px] font-normal text-slate-400 mt-0.5 truncate w-full text-center">
-                      {info.id.toUpperCase()}
-                    </span>
+                    <span className="truncate w-full text-center font-medium">{info.name}</span>
                   </button>
                 );
               })}

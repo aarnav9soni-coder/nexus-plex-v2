@@ -275,30 +275,18 @@ export function MediaCard({
       {/* Main Video Viewport */}
       <div className="relative rounded-xl overflow-hidden bg-[#07090E] aspect-video border border-slate-800/70 flex items-center justify-center group">
         {isProcessing ? (
-          <div className="flex flex-col items-center justify-center p-6 text-center space-y-3.5 w-full max-w-sm">
-            <div className="relative w-12 h-12">
-              <div className="w-12 h-12 rounded-full border-2 border-slate-800 border-t-[#06B6D4] animate-spin" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-[#06B6D4] animate-pulse" />
+          <div className="flex flex-col items-center justify-center p-6 text-center space-y-2 w-full max-w-sm">
+            <div className="flex items-center gap-2 text-cyan-400">
+              <Sparkles className="w-5 h-5 animate-pulse" />
+              <div className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "300ms" }} />
               </div>
             </div>
-
-            <div className="space-y-1 w-full">
-              <p className="text-xs text-slate-200 font-semibold">
-                {currentStage}
-              </p>
-              <p className="text-[11px] text-slate-400">
-                Nexus Plex Latent Motion Engine ({currentProgress}%)
-              </p>
-
-              {/* Progress bar */}
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2">
-                <div
-                  className="h-full bg-gradient-to-r from-[#06B6D4] to-[#8B5CF6] transition-all duration-300 ease-out rounded-full"
-                  style={{ width: `${currentProgress}%` }}
-                />
-              </div>
-            </div>
+            <p className="text-xs text-slate-300 font-medium">
+              Generating video frames...
+            </p>
           </div>
         ) : isFailed ? (
           <div className="flex flex-col items-center justify-center p-6 text-center space-y-3 max-w-md">

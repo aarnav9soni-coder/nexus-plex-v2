@@ -38,6 +38,19 @@ import { ChatHeader } from "./ChatHeader";
 import { showSuccess, showError } from "@/utils/toast";
 import { getModelConfig } from "@/utils/modelConfig";
 
+export function MinimalInlineIndicator({ text }: { text?: string }) {
+  return (
+    <div className="inline-flex items-center gap-1.5 py-1 text-slate-400">
+      <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse shrink-0" />
+      <div className="flex items-center gap-1">
+        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: "300ms" }} />
+      </div>
+    </div>
+  );
+}
+
 export function GenerationIndicatorBadge({
   commandType,
   text,
@@ -45,162 +58,11 @@ export function GenerationIndicatorBadge({
   commandType?: string;
   text?: string;
 }) {
-  let badgeText = "✨ Thinking & Streaming Response...";
-  let bgClass = "bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/40";
-  let IconComponent = Sparkles;
-
-  const lowerText = (text || "").toLowerCase();
-
-  if (
-    commandType === "image" ||
-    lowerText.includes("/vision") ||
-    lowerText.includes("/art") ||
-    lowerText.includes("image") ||
-    lowerText.includes("artwork")
-  ) {
-    badgeText = "[ 🎨 Generating Image... ]";
-    bgClass = "bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/40";
-    IconComponent = ImageIcon;
-  } else if (
-    commandType === "vision" ||
-    lowerText.includes("vision data") ||
-    lowerText.includes("analyzing vision")
-  ) {
-    badgeText = "[ 👁️ Analyzing Vision Data... ]";
-    bgClass = "bg-amber-500/15 text-amber-400 border-amber-500/40";
-    IconComponent = Eye;
-  } else if (
-    commandType === "audio" ||
-    commandType === "music" ||
-    lowerText.includes("/music") ||
-    lowerText.includes("/audio") ||
-    lowerText.includes("synthesizing web audio")
-  ) {
-    badgeText = "[ 🎵 Synthesizing Audio Tracks... ]";
-    bgClass = "bg-violet-500/15 text-violet-400 border-violet-500/40";
-    IconComponent = Music;
-  } else if (
-    commandType === "video" ||
-    lowerText.includes("/video") ||
-    lowerText.includes("rendering html5 canvas")
-  ) {
-    badgeText = "[ 🎥 Rendering Motion Video Stream... ]";
-    bgClass = "bg-rose-500/15 text-rose-400 border-rose-500/40";
-    IconComponent = Video;
-  } else if (
-    commandType === "presentation" ||
-    commandType === "ppt" ||
-    lowerText.includes("/ppt") ||
-    lowerText.includes("/slide") ||
-    lowerText.includes("presentation deck")
-  ) {
-    badgeText = "[ 📊 Rendering Slide Deck... ]";
-    bgClass = "bg-emerald-500/15 text-emerald-400 border-emerald-500/40";
-    IconComponent = Layout;
-  } else if (
-    commandType === "open-source-failover" ||
-    lowerText.includes("failover") ||
-    lowerText.includes("open-source failover") ||
-    lowerText.includes("computing open-source")
-  ) {
-    badgeText = "[ 🧠 Computing Open-Source Failover... ]";
-    bgClass = "bg-purple-500/20 text-purple-300 border-purple-500/50";
-    IconComponent = Cpu;
-  } else if (
-    commandType === "reasoning" ||
-    lowerText.includes("/reason") ||
-    lowerText.includes("chain-of-thought")
-  ) {
-    badgeText = "🧠 Computing Chain-of-Thought Analysis...";
-    bgClass = "bg-amber-500/15 text-amber-300 border-amber-500/40";
-    IconComponent = Brain;
-  } else if (
-    commandType === "code" ||
-    lowerText.includes("/code") ||
-    lowerText.includes("/app") ||
-    lowerText.includes("compiling sandbox")
-  ) {
-    badgeText = "⚡ Compiling Sandbox Script...";
-    bgClass = "bg-cyan-500/15 text-cyan-400 border-cyan-500/40";
-    IconComponent = Code2;
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.9, y: -4 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ duration: 0.2 }}
-      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border ${bgClass} animate-pulse shadow-md mb-2.5`}
-    >
-      <IconComponent className="w-3.5 h-3.5 animate-spin shrink-0" />
-      <span>{badgeText}</span>
-    </motion.div>
-  );
+  return <MinimalInlineIndicator text={text} />;
 }
 
 export function GenerationSkeletonCard({ commandType }: { commandType?: string }) {
-  if (
-    commandType === "image" ||
-    commandType === "vision" ||
-    commandType === "video" ||
-    commandType === "presentation"
-  ) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: 0.25 }}
-        className="w-full my-3 p-6 rounded-2xl bg-[#090D16] border border-[#06B6D4]/30 animate-pulse flex flex-col items-center justify-center gap-3 min-h-[180px] shadow-2xl relative overflow-hidden"
-      >
-        <div className="w-12 h-12 rounded-2xl bg-[#111827] flex items-center justify-center text-[#06B6D4] border border-[#06B6D4]/30">
-          <Loader2 className="w-6 h-6 animate-spin text-[#06B6D4]" />
-        </div>
-        <div className="w-48 h-3 rounded-full bg-[#1F2937]" />
-        <div className="w-32 h-2 rounded-full bg-[#1F2937]/70" />
-      </motion.div>
-    );
-  }
-
-  if (commandType === "audio" || commandType === "music") {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: 0.25 }}
-        className="w-full my-3 p-5 rounded-2xl bg-[#090D16] border border-violet-500/30 animate-pulse flex flex-col justify-between gap-4 min-h-[120px] shadow-2xl"
-      >
-        <div className="flex items-center justify-between">
-          <div className="w-36 h-3 rounded-full bg-[#1F2937]" />
-          <div className="w-20 h-3 rounded-full bg-violet-500/20" />
-        </div>
-        <div className="flex items-center gap-1.5 h-10 justify-center">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((i) => (
-            <div
-              key={i}
-              className="w-1.5 bg-violet-400/50 rounded-full animate-bounce"
-              style={{ height: `${(i % 5 + 1) * 6 + 8}px`, animationDelay: `${i * 0.12}s` }}
-            />
-          ))}
-        </div>
-      </motion.div>
-    );
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="w-full space-y-2.5 my-3"
-    >
-      <div className="w-3/4 h-3 rounded-full bg-[#1E2638] animate-pulse" />
-      <div className="w-full h-3 rounded-full bg-[#1E2638] animate-pulse" />
-      <div className="w-5/6 h-3 rounded-full bg-[#1E2638] animate-pulse" />
-    </motion.div>
-  );
+  return <MinimalInlineIndicator />;
 }
 
 const getModelBadgeLabel = (modelId?: string): string => {
@@ -547,14 +409,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       <span className="text-[10px] opacity-70 shrink-0">{msg?.timestamp || ""}</span>
                     </div>
 
-                    {/* Real-time active generation indicator badge */}
-                    {isCurrentlyGenerating && (
-                      <GenerationIndicatorBadge commandType={msg?.commandType} text={msgText} />
-                    )}
-
-                    {/* Skeletons while compiling or empty */}
+                    {/* Minimal Inline Indicator while generation starts or has no content yet */}
                     {isCurrentlyGenerating && hasNoContentYet && (
-                      <GenerationSkeletonCard commandType={msg?.commandType} />
+                      <MinimalInlineIndicator />
                     )}
 
                     {/* File Attachment Previews */}
@@ -857,24 +714,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 </motion.div>
               );
             })}
-          </AnimatePresence>
-
-          {/* Streaming / Generation Status Indicator */}
-          <AnimatePresence>
-            {isGenerating && (
-              <motion.div
-                initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-                className="flex items-center gap-3 text-xs text-[#06B6D4] p-3 rounded-2xl bg-[#111622] border border-[#06B6D4]/30 w-fit animate-pulse shadow-lg"
-              >
-                <Loader2 className="w-4 h-4 animate-spin text-[#06B6D4]" />
-                <span className="font-bold tracking-wide">
-                  Generating real-time response...
-                </span>
-              </motion.div>
-            )}
           </AnimatePresence>
 
           {/* End of messages scroll anchor */}

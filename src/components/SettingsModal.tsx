@@ -408,19 +408,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : "bg-[#111726] border-[#1e2638] hover:border-slate-700"
                         }`}
                       >
-                        <div className="flex items-center justify-between w-full mb-1">
+                        <div className="flex items-center justify-between w-full">
                           <span className={`font-semibold text-xs truncate ${isSelected ? "text-white" : "text-slate-300"}`}>
-                            {p.name.split(" ")[0]}
+                            {p.name}
                           </span>
                           {isVerified ? (
-                            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400" />
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400 shrink-0 ml-1" />
                           ) : hasKey ? (
-                            <span className="w-2 h-2 rounded-full bg-amber-400" />
+                            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0 ml-1" />
                           ) : null}
                         </div>
-                        <span className="text-[10px] text-slate-400 truncate w-full">
-                          {p.brand}
-                        </span>
                       </button>
                     );
                   })}

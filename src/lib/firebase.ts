@@ -23,7 +23,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import firebaseConfigJson from "../../firebase-applet-config.json";
-import { UserProfile, saveUser, createGuestUser, NEXUS_USER_NAME_KEY } from "@/utils/userStore";
+import { UserProfile, saveUser, NEXUS_USER_NAME_KEY } from "@/utils/userStore";
 import { ChatMessageData } from "@/utils/GeminiClient";
 import { ChatSession } from "@/components/Sidebar";
 
@@ -143,11 +143,16 @@ export async function signInWithGoogle(): Promise<{
       errMsg.includes("unauthorized domain") ||
       errMsg.includes("auth/operation-not-allowed");
 
-    console.warn("[Firebase Auth] Google Sign-In caught error:", {
-      code: errCode,
-      message: errMsg,
-      isUnauthorizedDomain,
-    });
+    const currentHost = typeof window !== "undefined" ? window.location.hostname : "your-domain.com";
+
+    if (isUnauthorizedDomain) {
+      console.warn(`[Firebase Auth] Domain restriction detected for "${currentHost}". Add this domain in Firebase Console -> Authentication -> Settings -> Authorized Domains.`);
+    } else {
+      console.warn("[Firebase Auth] Google Sign-In error:", {
+        code: errCode,
+        message: errMsg,
+      });
+    }
 
     return {
       user: null,

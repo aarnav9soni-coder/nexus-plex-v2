@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { UserProfile, createGuestUser, saveUser } from "@/utils/userStore";
+import { UserProfile, saveUser } from "@/utils/userStore";
 
 const supabaseUrl =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
@@ -113,18 +113,6 @@ export async function signInWithGoogle(): Promise<{ data: any; error: any }> {
     console.error("signInWithGoogle exception:", err);
     return { data: null, error: err };
   }
-}
-
-/**
- * Guest session helper: bypasses auth completely and immediately enters the app state.
- */
-export function signInAsGuest(customName?: string): UserProfile {
-  const guest = createGuestUser();
-  if (customName) {
-    guest.name = customName;
-  }
-  saveUser(guest);
-  return guest;
 }
 
 export async function signOutSupabase() {

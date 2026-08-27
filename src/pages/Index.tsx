@@ -8,7 +8,17 @@ import { ModelSelector } from "@/components/ModelSelector";
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { AuthModal, UserProfile } from "@/components/AuthModal";
-import { getStoredUser, saveUser, clearUser, purgeAllUserDataAndLocalState } from "@/utils/userStore";
+import { DisplayNameModal } from "@/components/DisplayNameModal";
+import {
+  getStoredUser,
+  saveUser,
+  clearUser,
+  purgeAllUserDataAndLocalState,
+  getStoredUserName,
+  NEXUS_USER_NAME_KEY,
+  isPreviewEnvironment,
+  createStandardPreviewUser,
+} from "@/utils/userStore";
 import {
   auth,
   mapFirebaseUserToProfile,
@@ -91,6 +101,8 @@ export default function Index() {
   // User Auth State
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState<boolean>(false);
+  const [pendingNameUser, setPendingNameUser] = useState<UserProfile | null>(null);
   const [showProfileMenu, setShowProfileMenu] = useState<boolean>(false);
 
   // Pending prompt to execute automatically once user signs in
@@ -137,6 +149,10 @@ export default function Index() {
       const savedUser = getStoredUser();
       if (savedUser) {
         setUser(savedUser);
+      } else if (isPreviewEnvironment()) {
+        const previewUser = createStandardPreviewUser("Aarnav");
+        saveUser(previewUser);
+        setUser(previewUser);
       }
     } catch (err) {
       console.error("Failed to load user auth:", err);
@@ -187,12 +203,23 @@ export default function Index() {
           console.warn("[Firestore] Error fetching user profile on auth change:", fetchErr);
         }
 
+        const customDisplayName = getStoredUserName();
+        if (customDisplayName) {
+          profile.name = customDisplayName;
+        }
+
         saveUser(profile);
         setUser(profile);
         setIsAuthModalOpen(false);
 
-        // Execute pending prompt if user just completed sign in
-        executePendingPrompt(profile);
+        // Check if user has confirmed preferred display name; if not, show DisplayNameModal
+        if (!customDisplayName) {
+          setPendingNameUser(profile);
+          setIsDisplayNameModalOpen(true);
+        } else {
+          // Execute pending prompt if user already has display name configured
+          executePendingPrompt(profile);
+        }
       } else {
         const current = getStoredUser();
         if (current && current.authProvider === "google") {
@@ -393,17 +420,27 @@ export default function Index() {
       }
     }
 
+    const customDisplayName = getStoredUserName();
+    if (customDisplayName) {
+      updatedProfile.name = customDisplayName;
+    }
+
     setUser(updatedProfile);
     saveUser(updatedProfile);
     setIsAuthModalOpen(false);
-    showSuccess(`Welcome, ${updatedProfile.name}!`);
 
-    // Dispatch pending prompt if one was waiting for login
-    executePendingPrompt(updatedProfile);
+    if (!customDisplayName) {
+      setPendingNameUser(updatedProfile);
+      setIsDisplayNameModalOpen(true);
+    } else {
+      showSuccess(`Welcome, ${updatedProfile.name}!`);
+      // Dispatch pending prompt if one was waiting for login
+      executePendingPrompt(updatedProfile);
 
-    // Prompt Google authenticated users if no API key is saved in Firestore/profile
-    if (updatedProfile.authProvider === "google" && !hasAnyApiKey && !pendingAuthPromptRef.current) {
-      setIsSettingsOpen(true);
+      // Prompt Google authenticated users if no API key is saved in Firestore/profile
+      if (updatedProfile.authProvider === "google" && !hasAnyApiKey && !pendingAuthPromptRef.current) {
+        setIsSettingsOpen(true);
+      }
     }
   };
 
@@ -700,12 +737,19 @@ export default function Index() {
     overrideUser?: UserProfile
   ) => {
     // Intercept prompt submission if user is unauthenticated
-    const activeAuthUser = overrideUser || user;
-    if (!activeAuthUser || !activeAuthUser.id || activeAuthUser.authProvider === "guest") {
-      pendingAuthPromptRef.current = { text: userText, files: attachedFiles };
-      setPendingAuthPrompt({ text: userText, files: attachedFiles });
-      setIsAuthModalOpen(true);
-      return;
+    let activeAuthUser = overrideUser || user;
+    if (!activeAuthUser || !activeAuthUser.id) {
+      if (isPreviewEnvironment()) {
+        const previewUser = createStandardPreviewUser("Aarnav");
+        saveUser(previewUser);
+        setUser(previewUser);
+        activeAuthUser = previewUser;
+      } else {
+        pendingAuthPromptRef.current = { text: userText, files: attachedFiles };
+        setPendingAuthPrompt({ text: userText, files: attachedFiles });
+        setIsAuthModalOpen(true);
+        return;
+      }
     }
 
     let targetSessionId = activeSessionId;
@@ -1255,6 +1299,33 @@ export default function Index() {
         pendingPromptText={pendingAuthPrompt?.text || ""}
       />
 
+      {/* Post-Login Display Name Setup Modal */}
+      <DisplayNameModal
+        isOpen={isDisplayNameModalOpen}
+        user={pendingNameUser || user}
+        onComplete={(updatedUser) => {
+          setIsDisplayNameModalOpen(false);
+          setPendingNameUser(null);
+          setUser(updatedUser);
+          saveUser(updatedUser);
+          executePendingPrompt(updatedUser);
+          const userKeys = getStoredApiKeys(updatedUser.email);
+          const hasAnyKey = Boolean(
+            userKeys.gemini ||
+            userKeys.openai ||
+            userKeys.anthropic ||
+            userKeys.xai ||
+            userKeys.groq ||
+            userKeys.openrouter
+          );
+          if (updatedUser.authProvider === "google" && !hasAnyKey && !pendingAuthPromptRef.current) {
+            setIsSettingsOpen(true);
+          }
+        }}
+        brandName={BRAND_NAME}
+        pendingPromptText={pendingAuthPrompt?.text || ""}
+      />
+
       {/* Gemini Live Voice Mode Modal */}
       <LiveVoiceModal
         isOpen={isLiveVoiceOpen}
@@ -1370,6 +1441,14 @@ export default function Index() {
           />
         </div>
       </div>
+
+      {/* Live Voice Mode Full-Screen Overlay Modal */}
+      <LiveVoiceModal
+        isOpen={isLiveVoiceOpen}
+        onClose={() => setIsLiveVoiceOpen(false)}
+        selectedModel={selectedModel}
+        userEmail={user?.email}
+      />
 
       {/* Google Workspace Tools Modal */}
       <NexusWorkspaceToolsModal

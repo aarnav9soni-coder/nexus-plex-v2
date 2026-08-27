@@ -40,6 +40,7 @@ import {
   CloudSun,
   Layers,
   Terminal,
+  AudioLines,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
@@ -977,6 +978,23 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Dedicated Live Voice Mode Prompt Bar Action Button */}
+              {onOpenLiveVoice && (
+                <button
+                  type="button"
+                  id="chat-input-live-voice-btn"
+                  onClick={onOpenLiveVoice}
+                  className="h-10 px-2.5 sm:px-3 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-500/50 flex items-center gap-1.5 transition-all shadow-sm shadow-cyan-500/10 active:scale-95 touch-manipulation cursor-pointer group"
+                  title="Launch Live Voice Mode (Full-Duplex Interactive Audio Call)"
+                >
+                  <div className="relative flex items-center justify-center">
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute" />
+                    <AudioLines className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
+                  </div>
+                  <span className="text-xs font-bold tracking-tight hidden md:inline-block">Live Voice</span>
+                </button>
+              )}
 
               {/* Voice Dictation Button */}
               <button
