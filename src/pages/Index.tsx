@@ -30,7 +30,11 @@ import {
   clearAllUserSessionsFromFirestore,
   subscribeSessionMessages,
   saveMessagesToFirestore,
-  checkGoogleRedirectResult,
+  checkRedirectResult,
+  completeMagicLinkSignIn,
+  signInWithAppleOrGuest,
+  signInWithGitHubOrGuest,
+  createGuestProfile,
 } from "@/lib/firebase";
 import {
   loadUserSessionsFromStorage,
@@ -41,7 +45,7 @@ import {
   sanitizeChatSessions,
 } from "@/utils/chatStore";
 import { getStoredApiKeys, saveStoredApiKeys } from "@/utils/apiKeyStore";
-import { onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { LiveVoiceModal } from "@/components/LiveVoiceModal";
 import { Header } from "@/components/Header";
@@ -156,11 +160,35 @@ export default function Index() {
     executePendingPromptRef.current(userProfile);
   };
 
-  // 1. REWRITE THE ROOT AUTH & STATE ENGINE (Instant Load + Firebase Fallback)
+  // 1. ROOT AUTH & STATE ENGINE (Instant Cache + Magic Link + OAuth Redirect + Firebase Observer)
   useEffect(() => {
     applyTheme(getStoredTheme());
 
-    // 1. Check Local Storage First (Instant Load)
+    // 1. Check Magic Link Sign-In completion from URL
+    completeMagicLinkSignIn()
+      .then((res) => {
+        if (res.user) {
+          setUser(res.user);
+          saveUser(res.user);
+          setIsAuthLoading(false);
+          showSuccess(`Welcome, ${res.user.name}!`);
+        }
+      })
+      .catch((err) => console.warn("[MagicLink] verification check notice:", err));
+
+    // 2. Check OAuth Redirect Result (Apple / GitHub)
+    checkRedirectResult()
+      .then((redirectUser) => {
+        if (redirectUser) {
+          setUser(redirectUser);
+          saveUser(redirectUser);
+          setIsAuthLoading(false);
+          showSuccess(`Welcome, ${redirectUser.name}!`);
+        }
+      })
+      .catch((err) => console.warn("[OAuth Redirect] check notice:", err));
+
+    // 3. Check Local Storage First (Instant Zero-Flicker Load)
     const cachedUser = localStorage.getItem("nexus_user_session");
     if (cachedUser) {
       try {
@@ -172,8 +200,8 @@ export default function Index() {
           photoURL: parsed.photoURL || parsed.avatar || "",
           avatar: parsed.photoURL || parsed.avatar || "",
           isGuest: parsed.isGuest !== undefined ? parsed.isGuest : false,
-          authProvider: parsed.isGuest ? "guest" : "google",
-          id: parsed.id || parsed.uid || (parsed.isGuest ? "guest_user" : "google_user"),
+          authProvider: parsed.authProvider || (parsed.isGuest ? "guest" : "email"),
+          id: parsed.id || parsed.uid || (parsed.isGuest ? "guest_user" : "nexus_user"),
         };
         setUser(profile);
         saveUser(profile);
@@ -184,19 +212,10 @@ export default function Index() {
       }
     }
 
-    // 2. Firebase Observer Fallback
+    // 4. Firebase Observer Fallback
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
-        const activeProfile: UserProfile = {
-          displayName: firebaseUser.displayName || "User",
-          name: firebaseUser.displayName || "User",
-          email: firebaseUser.email || "",
-          photoURL: firebaseUser.photoURL || "",
-          avatar: firebaseUser.photoURL || "",
-          isGuest: false,
-          authProvider: "google",
-          id: firebaseUser.uid,
-        };
+        const activeProfile = mapFirebaseUserToProfile(firebaseUser);
         setUser(activeProfile);
         saveUser(activeProfile);
         localStorage.setItem("nexus_user_session", JSON.stringify(activeProfile));
@@ -391,61 +410,37 @@ export default function Index() {
     }
   };
 
-  // 2. FAILSAFE GOOGLE SIGN-IN & GUEST UNLOCK
-  const handleGoogleSignIn = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      const result = await signInWithPopup(auth, provider);
-      const profile: UserProfile = {
-        displayName: result.user.displayName || "User",
-        name: result.user.displayName || "User",
-        email: result.user.email || "",
-        photoURL: result.user.photoURL || "",
-        avatar: result.user.photoURL || "",
-        isGuest: false,
-        authProvider: "google",
-        id: result.user.uid,
-      };
-      setUser(profile);
-      saveUser(profile);
-      localStorage.setItem("nexus_user_session", JSON.stringify(profile));
-      showSuccess(`Welcome, ${profile.displayName}!`);
-    } catch (error) {
-      console.warn("Google Auth popup failed or domain restricted. Activating Guest Mode:", error);
-      // Instant Failsafe Guest Profile
-      const guestProfile: UserProfile = {
-        displayName: "Guest User",
-        name: "Guest User",
-        email: "",
-        photoURL: "",
-        avatar: "",
-        isGuest: true,
-        authProvider: "guest",
-        id: "guest_" + Date.now(),
-      };
-      setUser(guestProfile);
-      saveUser(guestProfile);
-      localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
-      showSuccess("Entered as Guest User");
+  // 2. PURE FIREBASE AUTH (APPLE, GITHUB, GUEST) HANDLERS
+  const handleAppleSignIn = async () => {
+    const res = await signInWithAppleOrGuest("Apple User");
+    setUser(res.user);
+    saveUser(res.user);
+    localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
+    if (res.wasFallback && res.isNotConfigured) {
+      showSuccess("Provider not configured. Logging in as Guest.");
+    } else {
+      showSuccess(`Welcome, ${res.user.displayName || res.user.name}!`);
+    }
+  };
+
+  const handleGitHubSignIn = async () => {
+    const res = await signInWithGitHubOrGuest("GitHub User");
+    setUser(res.user);
+    saveUser(res.user);
+    localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
+    if (res.wasFallback && res.isNotConfigured) {
+      showSuccess("Provider not configured. Logging in as Guest.");
+    } else {
+      showSuccess(`Welcome, ${res.user.displayName || res.user.name}!`);
     }
   };
 
   const handleManualNameSubmit = (enteredName: string) => {
-    const nameToSave = enteredName.trim() || "User";
-    const guestProfile: UserProfile = {
-      displayName: nameToSave,
-      name: nameToSave,
-      email: "",
-      photoURL: "",
-      avatar: "",
-      isGuest: true,
-      authProvider: "guest",
-      id: "guest_" + Date.now(),
-    };
+    const guestProfile = createGuestProfile(enteredName.trim() || "Guest User");
     setUser(guestProfile);
     saveUser(guestProfile);
     localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
-    showSuccess(`Welcome, ${nameToSave}!`);
+    showSuccess(`Welcome, ${guestProfile.name}!`);
   };
 
   const handleSignOut = async () => {
@@ -1299,7 +1294,8 @@ export default function Index() {
       {!user ? (
         /* SCREEN 1: ONBOARDING GATEWAY (ONLY RENDERED WHEN USER IS NULL) */
         <OnboardingScreen
-          onGoogleSignIn={handleGoogleSignIn}
+          onAppleSignIn={handleAppleSignIn}
+          onGitHubSignIn={handleGitHubSignIn}
           onNameSubmit={handleManualNameSubmit}
           brandName={BRAND_NAME}
         />

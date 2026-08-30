@@ -818,7 +818,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     Prompt Input Locked
                   </p>
                   <p className="text-[11px] text-slate-400 truncate hidden xs:block">
-                    Sign in with Google or enter your name to unlock the workspace.
+                    Sign in with Apple / GitHub or enter your name to unlock the workspace.
                   </p>
                 </div>
               </div>

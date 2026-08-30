@@ -97,7 +97,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   };
 
   return (
-    <div className={`relative ${className}`} ref={menuRef}>
+    <div className={`relative overflow-visible ${className}`} ref={menuRef}>
       <button
         id="btn-voice-switcher"
         type="button"
@@ -128,7 +128,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       {isOpen && (
         <div
           id="voice-switcher-dropdown"
-          className="absolute bottom-full mb-2 left-0 sm:left-auto sm:right-0 w-72 rounded-2xl bg-[#0D121F]/95 backdrop-blur-2xl border border-[#1E2638] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 space-y-1"
+          className="absolute top-full mt-2 right-0 w-72 rounded-2xl bg-[#0D121F]/95 backdrop-blur-2xl border border-[#1E2638] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 space-y-1"
         >
           <div className="px-2.5 py-1.5 border-b border-slate-800/80 flex items-center justify-between mb-1">
             <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-white">

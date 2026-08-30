@@ -281,10 +281,10 @@ export function ChatInput({
             type="button"
             onClick={onOpenAuth}
             className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-400 border border-cyan-500/30 font-bold text-xs transition-all shrink-0 shadow-sm"
-            title="Continue with Google"
+            title="Sign In / Connect"
           >
             <User className="w-3.5 h-3.5" />
-            <span>Continue with Google</span>
+            <span>Sign In / Connect</span>
           </button>
         )}
       </div>

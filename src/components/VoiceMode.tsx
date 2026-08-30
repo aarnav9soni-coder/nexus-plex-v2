@@ -143,7 +143,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
       </div>
 
       {/* Top Header Bar */}
-      <div className="relative z-10 flex items-center justify-between max-w-4xl mx-auto w-full pt-1 gap-2">
+      <div className="relative z-30 flex items-center justify-between max-w-4xl mx-auto w-full pt-1 gap-2 overflow-visible">
         <div className="flex items-center gap-3">
           <div className="relative flex items-center justify-center">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping absolute" />
@@ -163,12 +163,12 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
         </div>
 
         {/* Top Right Controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 overflow-visible relative">
           {/* Live Voice Profile Selector */}
           <VoiceSelector
             value={activeVoice}
             onChange={(newVoice) => changeVoice(newVoice)}
-            className="z-20"
+            className="z-50 relative overflow-visible"
           />
 
           {/* Status Badge */}

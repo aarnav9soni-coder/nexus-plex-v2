@@ -1,7 +1,11 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
 import {
   getAuth,
-  GoogleAuthProvider,
+  OAuthProvider,
+  GithubAuthProvider,
+  sendSignInLinkToEmail,
+  isSignInWithEmailLink,
+  signInWithEmailLink,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -76,24 +80,38 @@ export const db: Firestore =
     ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
     : getFirestore(firebaseApp);
 
-// Initialize Google Auth Provider
-export const googleProvider: GoogleAuthProvider = new GoogleAuthProvider();
-googleProvider.addScope("email");
-googleProvider.addScope("profile");
-googleProvider.addScope("openid");
-googleProvider.setCustomParameters({
-  prompt: "select_account",
-});
+// Initialize Apple OAuth Provider
+export const appleProvider = new OAuthProvider("apple.com");
+appleProvider.addScope("email");
+appleProvider.addScope("name");
 
-// Alias for backwards compatibility
-export const googleAuthProvider = googleProvider;
+// Initialize GitHub OAuth Provider
+export const githubProvider = new GithubAuthProvider();
+githubProvider.addScope("read:user");
+githubProvider.addScope("user:email");
 
 /**
  * Maps a Firebase user to the application's UserProfile type
  */
-export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): UserProfile {
-  const email = (fbUser.email || `user_${fbUser.uid.slice(0, 8)}@workspace.ai`).toLowerCase().trim();
-  
+export function mapFirebaseUserToProfile(
+  fbUser: FirebaseUser,
+  token?: string,
+  explicitProvider?: "apple" | "github" | "email" | "guest"
+): UserProfile {
+  const email = (fbUser.email || `user_${fbUser.uid.slice(0, 8)}@nexus.ai`).toLowerCase().trim();
+
+  // Detect auth provider from provider data
+  let providerType: "apple" | "github" | "email" | "guest" = explicitProvider || "guest";
+  if (!explicitProvider && fbUser.providerData && fbUser.providerData.length > 0) {
+    const provId = fbUser.providerData[0]?.providerId;
+    if (provId === "apple.com") providerType = "apple";
+    else if (provId === "github.com") providerType = "github";
+    else if (provId === "password" || provId?.includes("email")) providerType = "email";
+    else providerType = "guest";
+  } else if (!explicitProvider && fbUser.isAnonymous) {
+    providerType = "guest";
+  }
+
   // Extract display name or provider display name
   let rawName = fbUser.displayName;
   if (!rawName && fbUser.providerData && fbUser.providerData.length > 0) {
@@ -101,9 +119,8 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
   }
   if (!rawName) {
     const emailPrefix = email.split("@")[0] || "";
-    // Clean email prefix into a capitalized name e.g. "aarnav.soni" -> "Aarnav"
     const cleaned = emailPrefix.replace(/[._-].*$/, "").replace(/[0-9]/g, "");
-    rawName = cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Friend";
+    rawName = cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Nexus User";
   }
 
   const name = rawName.trim();
@@ -112,9 +129,9 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
     (fbUser.providerData && fbUser.providerData[0]?.photoURL) ||
     `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(email || name)}`;
 
-  // Automatically persist preferred name for the AI system prompt if not manually overridden
+  // Automatically persist preferred name for AI system prompt
   try {
-    if (typeof window !== "undefined" && name && name !== "Friend" && name !== "User") {
+    if (typeof window !== "undefined" && name && name !== "Nexus User" && name !== "User") {
       localStorage.setItem(NEXUS_USER_NAME_KEY, name);
       window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name } }));
     }
@@ -128,135 +145,13 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
     photoURL: avatar,
     avatar,
     token: token || undefined,
-    isGuest: false,
-    authProvider: "google",
+    isGuest: providerType === "guest",
+    authProvider: providerType,
     notificationsEnabled: true,
     createdAt: fbUser.metadata?.creationTime
       ? new Date(fbUser.metadata.creationTime).toLocaleDateString()
       : new Date().toLocaleDateString(),
   };
-}
-
-/**
- * Initiate Google Sign-In with Firebase Auth via resilient Dual-Method (Popup with automatic Redirect fallback)
- */
-export async function signInWithGoogle(): Promise<{
-  user: UserProfile | null;
-  error: Error | null;
-  isUnauthorizedDomain?: boolean;
-}> {
-  const provider = googleProvider;
-  provider.setCustomParameters({ prompt: "select_account" });
-
-  try {
-    let result: any = null;
-    try {
-      result = await signInWithPopup(auth, provider);
-    } catch (popupErr: any) {
-      const pCode = popupErr?.code || "";
-      const pMsg = popupErr?.message || "";
-
-      // If domain itself is unauthorized, redirect will also fail with unauthorized-domain
-      if (
-        pCode === "auth/unauthorized-domain" ||
-        pMsg.includes("unauthorized-domain") ||
-        pMsg.includes("unauthorized domain")
-      ) {
-        return {
-          user: null,
-          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
-          isUnauthorizedDomain: true,
-        };
-      }
-
-      // Check for popup failure, block, or iframe constraints that require redirect fallback
-      if (
-        pCode === "auth/popup-blocked" ||
-        pCode === "auth/popup-closed-by-user" ||
-        pCode === "auth/cancelled-popup-request" ||
-        pCode === "auth/operation-not-supported-in-this-environment" ||
-        pMsg.includes("popup") ||
-        pMsg.includes("blocked")
-      ) {
-        try {
-          await signInWithRedirect(auth, provider);
-          return { user: null, error: null };
-        } catch (redirectErr: any) {
-          const rCode = redirectErr?.code || "";
-          const rMsg = redirectErr?.message || "";
-          if (
-            rCode === "auth/unauthorized-domain" ||
-            rMsg.includes("unauthorized-domain") ||
-            rMsg.includes("unauthorized domain")
-          ) {
-            return {
-              user: null,
-              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
-              isUnauthorizedDomain: true,
-            };
-          }
-          console.warn("[Firebase Auth] Redirect fallback notice:", redirectErr);
-          throw redirectErr;
-        }
-      }
-      throw popupErr;
-    }
-
-    if (!result?.user) {
-      return { user: null, error: new Error("No user returned from Google Auth") };
-    }
-
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const token = credential?.accessToken;
-    let profile = mapFirebaseUserToProfile(result.user, token);
-
-    // Fetch existing profile from Firestore to recover saved API keys and settings
-    try {
-      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
-      if (existingDoc) {
-        profile = {
-          ...profile,
-          ...existingDoc,
-          token: token || profile.token,
-          avatar: profile.avatar || existingDoc.avatar,
-          name: profile.name || existingDoc.name,
-        };
-      } else {
-        await saveUserProfileToFirestore(profile);
-      }
-    } catch (fsErr) {
-      console.warn("[Firebase Auth] Firestore user profile sync notice:", fsErr);
-    }
-
-    // Persist locally and sync state
-    saveUser(profile);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
-        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
-      } catch (_) {}
-    }
-
-    return { user: profile, error: null };
-  } catch (err: any) {
-    const errCode = err?.code || "";
-    const errMsg = err?.message || String(err);
-    const isUnauthorizedDomain =
-      errCode === "auth/unauthorized-domain" ||
-      errMsg.includes("unauthorized-domain") ||
-      errMsg.includes("unauthorized domain") ||
-      errMsg.includes("auth/operation-not-allowed");
-
-    console.warn(
-      `[Firebase Auth] Google Sign-In error (${errCode || "unknown"}): ${errMsg}. Handling with resilient fallback.`
-    );
-
-    return {
-      user: null,
-      error: err instanceof Error ? err : new Error(errMsg),
-      isUnauthorizedDomain,
-    };
-  }
 }
 
 /**
@@ -289,61 +184,455 @@ export function createGuestProfile(name: string = "Guest User"): UserProfile {
 }
 
 /**
- * Robust authentication handler for Google provider that ensures compatibility with restricted domains
- * by defaulting to guest authentication if auth fails or domain is restricted.
+ * Sign In with Apple (FaceID / TouchID / Apple ID) with popup & redirect fallback
  */
-export async function signInWithGoogleOrGuest(
-  fallbackName: string = "Guest User"
-): Promise<{ user: UserProfile; wasFallback: boolean; error?: Error }> {
+export async function signInWithApple(): Promise<{
+  user: UserProfile | null;
+  error: Error | null;
+  isUnauthorizedDomain?: boolean;
+  isNotConfigured?: boolean;
+}> {
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    if (result?.user) {
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken;
-      const profile = mapFirebaseUserToProfile(result.user, token);
+    let result: any = null;
+    try {
+      result = await signInWithPopup(auth, appleProvider);
+    } catch (popupErr: any) {
+      const pCode = popupErr?.code || "";
+      const pMsg = popupErr?.message || "";
 
-      try {
-        const existingDoc = await getUserProfileFromFirestore(result.user.uid);
-        if (existingDoc) {
-          Object.assign(profile, existingDoc);
-        } else {
-          await saveUserProfileToFirestore(profile);
+      if (
+        pCode === "auth/operation-not-allowed" ||
+        pCode === "auth/configuration-not-found" ||
+        pMsg.includes("operation-not-allowed") ||
+        pMsg.includes("not enabled")
+      ) {
+        return {
+          user: null,
+          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/operation-not-allowed"),
+          isNotConfigured: true,
+        };
+      }
+
+      if (
+        pCode === "auth/unauthorized-domain" ||
+        pMsg.includes("unauthorized-domain") ||
+        pMsg.includes("unauthorized domain")
+      ) {
+        return {
+          user: null,
+          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
+          isUnauthorizedDomain: true,
+        };
+      }
+
+      if (
+        pCode === "auth/popup-blocked" ||
+        pCode === "auth/popup-closed-by-user" ||
+        pCode === "auth/cancelled-popup-request" ||
+        pCode === "auth/operation-not-supported-in-this-environment" ||
+        pMsg.includes("popup") ||
+        pMsg.includes("blocked")
+      ) {
+        try {
+          await signInWithRedirect(auth, appleProvider);
+          return { user: null, error: null };
+        } catch (redirectErr: any) {
+          const rCode = redirectErr?.code || "";
+          const rMsg = redirectErr?.message || "";
+          if (
+            rCode === "auth/operation-not-allowed" ||
+            rCode === "auth/configuration-not-found" ||
+            rMsg.includes("operation-not-allowed")
+          ) {
+            return {
+              user: null,
+              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/operation-not-allowed"),
+              isNotConfigured: true,
+            };
+          }
+          if (
+            rCode === "auth/unauthorized-domain" ||
+            rMsg.includes("unauthorized-domain") ||
+            rMsg.includes("unauthorized domain")
+          ) {
+            return {
+              user: null,
+              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
+              isUnauthorizedDomain: true,
+            };
+          }
+          throw redirectErr;
         }
-      } catch (fsErr) {
-        console.warn("[Firebase Auth] Profile sync notice:", fsErr);
       }
-
-      saveUser(profile);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
-        localStorage.setItem("nexus_user_profile", JSON.stringify(profile));
-      }
-
-      return { user: profile, wasFallback: false };
+      throw popupErr;
     }
-  } catch (error: any) {
-    console.warn(
-      "[Firebase Auth] Google Provider encountered error or domain restriction. Defaulting to Guest Authentication:",
-      error
-    );
-  }
 
-  // Activate Guest Profile Fallback
-  const guest = createGuestProfile(fallbackName);
-  saveUser(guest);
-  return { user: guest, wasFallback: true };
+    if (!result?.user) {
+      return { user: null, error: new Error("No user returned from Apple Auth") };
+    }
+
+    let profile = mapFirebaseUserToProfile(result.user, undefined, "apple");
+
+    try {
+      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+      if (existingDoc) {
+        profile = {
+          ...profile,
+          ...existingDoc,
+          avatar: profile.avatar || existingDoc.avatar,
+          name: profile.name || existingDoc.name,
+        };
+      } else {
+        await saveUserProfileToFirestore(profile);
+      }
+    } catch (fsErr) {
+      console.warn("[Firebase Auth] Firestore profile sync notice:", fsErr);
+    }
+
+    saveUser(profile);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
+      } catch (_) {}
+    }
+
+    return { user: profile, error: null };
+  } catch (err: any) {
+    const errCode = err?.code || "";
+    const errMsg = err?.message || String(err);
+    const isNotConfigured =
+      errCode === "auth/operation-not-allowed" ||
+      errCode === "auth/configuration-not-found" ||
+      errMsg.includes("operation-not-allowed") ||
+      errMsg.includes("not enabled");
+    const isUnauthorizedDomain =
+      errCode === "auth/unauthorized-domain" ||
+      errMsg.includes("unauthorized-domain") ||
+      errMsg.includes("unauthorized domain");
+
+    console.warn(`[Firebase Auth] Apple Sign-In error (${errCode}): ${errMsg}`);
+    return {
+      user: null,
+      error: err instanceof Error ? err : new Error(errMsg),
+      isUnauthorizedDomain,
+      isNotConfigured,
+    };
+  }
 }
 
 /**
- * Checks for pending Google OAuth redirect completion on page load
+ * Sign In with GitHub with popup & redirect fallback
  */
-export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
+export async function signInWithGitHub(): Promise<{
+  user: UserProfile | null;
+  error: Error | null;
+  isUnauthorizedDomain?: boolean;
+  isNotConfigured?: boolean;
+}> {
+  try {
+    let result: any = null;
+    try {
+      result = await signInWithPopup(auth, githubProvider);
+    } catch (popupErr: any) {
+      const pCode = popupErr?.code || "";
+      const pMsg = popupErr?.message || "";
+
+      if (
+        pCode === "auth/operation-not-allowed" ||
+        pCode === "auth/configuration-not-found" ||
+        pMsg.includes("operation-not-allowed") ||
+        pMsg.includes("not enabled")
+      ) {
+        return {
+          user: null,
+          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/operation-not-allowed"),
+          isNotConfigured: true,
+        };
+      }
+
+      if (
+        pCode === "auth/unauthorized-domain" ||
+        pMsg.includes("unauthorized-domain") ||
+        pMsg.includes("unauthorized domain")
+      ) {
+        return {
+          user: null,
+          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
+          isUnauthorizedDomain: true,
+        };
+      }
+
+      if (
+        pCode === "auth/popup-blocked" ||
+        pCode === "auth/popup-closed-by-user" ||
+        pCode === "auth/cancelled-popup-request" ||
+        pCode === "auth/operation-not-supported-in-this-environment" ||
+        pMsg.includes("popup") ||
+        pMsg.includes("blocked")
+      ) {
+        try {
+          await signInWithRedirect(auth, githubProvider);
+          return { user: null, error: null };
+        } catch (redirectErr: any) {
+          const rCode = redirectErr?.code || "";
+          const rMsg = redirectErr?.message || "";
+          if (
+            rCode === "auth/operation-not-allowed" ||
+            rCode === "auth/configuration-not-found" ||
+            rMsg.includes("operation-not-allowed")
+          ) {
+            return {
+              user: null,
+              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/operation-not-allowed"),
+              isNotConfigured: true,
+            };
+          }
+          if (
+            rCode === "auth/unauthorized-domain" ||
+            rMsg.includes("unauthorized-domain") ||
+            rMsg.includes("unauthorized domain")
+          ) {
+            return {
+              user: null,
+              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
+              isUnauthorizedDomain: true,
+            };
+          }
+          throw redirectErr;
+        }
+      }
+      throw popupErr;
+    }
+
+    if (!result?.user) {
+      return { user: null, error: new Error("No user returned from GitHub Auth") };
+    }
+
+    let profile = mapFirebaseUserToProfile(result.user, undefined, "github");
+
+    try {
+      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+      if (existingDoc) {
+        profile = {
+          ...profile,
+          ...existingDoc,
+          avatar: profile.avatar || existingDoc.avatar,
+          name: profile.name || existingDoc.name,
+        };
+      } else {
+        await saveUserProfileToFirestore(profile);
+      }
+    } catch (fsErr) {
+      console.warn("[Firebase Auth] Firestore profile sync notice:", fsErr);
+    }
+
+    saveUser(profile);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
+      } catch (_) {}
+    }
+
+    return { user: profile, error: null };
+  } catch (err: any) {
+    const errCode = err?.code || "";
+    const errMsg = err?.message || String(err);
+    const isNotConfigured =
+      errCode === "auth/operation-not-allowed" ||
+      errCode === "auth/configuration-not-found" ||
+      errMsg.includes("operation-not-allowed") ||
+      errMsg.includes("not enabled");
+    const isUnauthorizedDomain =
+      errCode === "auth/unauthorized-domain" ||
+      errMsg.includes("unauthorized-domain") ||
+      errMsg.includes("unauthorized domain");
+
+    console.warn(`[Firebase Auth] GitHub Sign-In error (${errCode}): ${errMsg}`);
+    return {
+      user: null,
+      error: err instanceof Error ? err : new Error(errMsg),
+      isUnauthorizedDomain,
+      isNotConfigured,
+    };
+  }
+}
+
+/**
+ * Send passwordless Magic Link / Email OTP to user's inbox
+ */
+export async function sendMagicLinkEmail(email: string): Promise<{ success: boolean; error?: string }> {
+  if (!email || !email.includes("@")) {
+    return { success: false, error: "Please enter a valid email address" };
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  const currentUrl = typeof window !== "undefined" ? window.location.href : "http://localhost:3000";
+
+  const actionCodeSettings = {
+    url: currentUrl,
+    handleCodeInApp: true,
+  };
+
+  try {
+    await sendSignInLinkToEmail(auth, cleanEmail, actionCodeSettings);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("nexus_email_for_signin", cleanEmail);
+    }
+    return { success: true };
+  } catch (err: any) {
+    console.warn("[Firebase Auth] sendMagicLinkEmail error:", err);
+    return { success: false, error: err?.message || "Failed to send magic link" };
+  }
+}
+
+/**
+ * Complete Magic Link verification on landing
+ */
+export async function completeMagicLinkSignIn(fallbackEmail?: string): Promise<{
+  user: UserProfile | null;
+  error: Error | null;
+}> {
+  if (typeof window === "undefined") return { user: null, error: null };
+
+  const href = window.location.href;
+  if (!isSignInWithEmailLink(auth, href)) {
+    return { user: null, error: null };
+  }
+
+  let email = fallbackEmail || localStorage.getItem("nexus_email_for_signin");
+  if (!email) {
+    email = window.prompt("Please confirm your email address to complete sign in:");
+  }
+
+  if (!email) {
+    return { user: null, error: new Error("Email is required to complete magic link sign in") };
+  }
+
+  try {
+    const result = await signInWithEmailLink(auth, email.trim().toLowerCase(), href);
+    localStorage.removeItem("nexus_email_for_signin");
+
+    if (result && result.user) {
+      let profile = mapFirebaseUserToProfile(result.user, undefined, "email");
+      try {
+        const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+        if (existingDoc) {
+          profile = { ...profile, ...existingDoc };
+        } else {
+          await saveUserProfileToFirestore(profile);
+        }
+      } catch (_) {}
+
+      saveUser(profile);
+      localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+      return { user: profile, error: null };
+    }
+    return { user: null, error: new Error("Failed to sign in with email link") };
+  } catch (err: any) {
+    console.warn("[Firebase Auth] completeMagicLinkSignIn error:", err);
+    return { user: null, error: err instanceof Error ? err : new Error(err?.message || "Magic link error") };
+  }
+}
+
+/**
+ * Robust handler for Apple provider that ensures zero-deadlock fallback to guest authentication
+ */
+export async function signInWithAppleOrGuest(
+  fallbackName: string = "Apple User"
+): Promise<{
+  user: UserProfile;
+  wasFallback: boolean;
+  isNotConfigured?: boolean;
+  isUnauthorizedDomain?: boolean;
+  error?: Error;
+}> {
+  try {
+    const res = await signInWithApple();
+    if (res.user) {
+      return { user: res.user, wasFallback: false };
+    }
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
+    return {
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: res.isNotConfigured,
+      isUnauthorizedDomain: res.isUnauthorizedDomain,
+      error: res.error || undefined,
+    };
+  } catch (error: any) {
+    console.warn("[Firebase Auth] Apple Provider encountered error. Defaulting to Guest:", error);
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
+    return {
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: error?.code === "auth/operation-not-allowed",
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
+  }
+}
+
+/**
+ * Robust handler for GitHub provider that ensures zero-deadlock fallback to guest authentication
+ */
+export async function signInWithGitHubOrGuest(
+  fallbackName: string = "GitHub User"
+): Promise<{
+  user: UserProfile;
+  wasFallback: boolean;
+  isNotConfigured?: boolean;
+  isUnauthorizedDomain?: boolean;
+  error?: Error;
+}> {
+  try {
+    const res = await signInWithGitHub();
+    if (res.user) {
+      return { user: res.user, wasFallback: false };
+    }
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
+    return {
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: res.isNotConfigured,
+      isUnauthorizedDomain: res.isUnauthorizedDomain,
+      error: res.error || undefined,
+    };
+  } catch (error: any) {
+    console.warn("[Firebase Auth] GitHub Provider encountered error. Defaulting to Guest:", error);
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
+    return {
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: error?.code === "auth/operation-not-allowed",
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
+  }
+}
+
+/**
+ * Direct 1-Click Guest Authentication
+ */
+export function signInAsGuest(guestName: string = "Guest User"): UserProfile {
+  const guest = createGuestProfile(guestName.trim() || "Guest User");
+  saveUser(guest);
+  return guest;
+}
+
+/**
+ * Checks for pending OAuth redirect completion on page load (Apple / GitHub)
+ */
+export async function checkRedirectResult(): Promise<UserProfile | null> {
   try {
     const result = await getRedirectResult(auth);
     if (result && result.user) {
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken;
-      let profile = mapFirebaseUserToProfile(result.user, token);
+      let profile = mapFirebaseUserToProfile(result.user);
 
       try {
         const existingDoc = await getUserProfileFromFirestore(result.user.uid);
@@ -351,7 +640,6 @@ export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
           profile = {
             ...profile,
             ...existingDoc,
-            token: token || profile.token,
             avatar: profile.avatar || existingDoc.avatar,
             name: profile.name || existingDoc.name,
           };
@@ -359,13 +647,14 @@ export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
           await saveUserProfileToFirestore(profile);
         }
       } catch (fsErr) {
-        console.warn("[Firebase Auth] Firestore user profile sync notice on redirect:", fsErr);
+        console.warn("[Firebase Auth] Firestore profile sync notice on redirect:", fsErr);
       }
 
       saveUser(profile);
       if (typeof window !== "undefined") {
         try {
           localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+          localStorage.setItem("nexus_user_session", JSON.stringify(profile));
           window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
         } catch (_) {}
       }
@@ -380,13 +669,15 @@ export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
       errMsg.includes("unauthorized-domain") ||
       errMsg.includes("unauthorized domain")
     ) {
-      // Expected in unwhitelisted preview/sandboxed domains
       return null;
     }
     console.warn("[Firebase Auth] Redirect result check notice:", err);
   }
   return null;
 }
+
+// Backwards compatibility alias
+export const checkGoogleRedirectResult = checkRedirectResult;
 
 /**
  * Sign out of Firebase Auth

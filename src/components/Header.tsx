@@ -291,7 +291,7 @@ export const Header: React.FC<HeaderProps> = ({
                       className="w-full text-left px-2.5 py-2 text-xs rounded-xl bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 font-bold flex items-center gap-2 transition-colors"
                     >
                       <User className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Sign In with Google</span>
+                      <span>Sign In / Connect Account</span>
                     </button>
                   )
                 )}

@@ -1,6 +1,6 @@
 {
   "name": "plex",
-  "description": "Nexus Plex AI Assistant with multi-provider BYOK routing (xAI Grok, Groq Cloud, Gemini, OpenAI, Claude, Mistral, DeepSeek), frictionless exploration, Google Sign-In, and live voice dictation",
+  "description": "Nexus Plex AI Assistant with multi-provider BYOK routing, Apple, GitHub, and Magic Link authentication, and live voice dictation",
   "requestFramePermissions": [
     "microphone",
     "camera",
