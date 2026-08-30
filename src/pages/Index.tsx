@@ -30,6 +30,7 @@ import {
   clearAllUserSessionsFromFirestore,
   subscribeSessionMessages,
   saveMessagesToFirestore,
+  checkGoogleRedirectResult,
 } from "@/lib/firebase";
 import {
   loadUserSessionsFromStorage,
@@ -165,6 +166,12 @@ export default function Index() {
         saveUser(previewUser);
         setUser(previewUser);
       }
+      // Check if user just completed a signInWithRedirect
+      checkGoogleRedirectResult().then((redirectUser) => {
+        if (redirectUser) {
+          setUser(redirectUser);
+        }
+      });
     } catch (err) {
       console.error("Failed to load user auth:", err);
     }
@@ -1268,8 +1275,15 @@ export default function Index() {
 
   return (
     <div
-      className="flex h-screen h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
-      style={{ backgroundColor: "var(--app-bg)", color: "var(--app-text)" }}
+      className="flex flex-col h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
+      style={{
+        height: "100dvh",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+        backgroundColor: "var(--app-bg)",
+        color: "var(--app-text)",
+      }}
     >
       {/* Prompt-Triggered Google Sign-In Modal */}
       <AuthModal

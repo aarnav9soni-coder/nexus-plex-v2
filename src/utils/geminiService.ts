@@ -47,7 +47,7 @@ export async function streamGeminiChat({
   signal,
 }: GeminiStreamOptions): Promise<void> {
   const modelId = getApiModelId(model);
-  const effectiveSystemInstruction = getEffectiveSystemPrompt(systemInstruction);
+  const effectiveSystemInstruction = getEffectiveSystemPrompt(systemInstruction, undefined, undefined, model);
 
   // Check if this is a Groq model
   const isGroqModel =

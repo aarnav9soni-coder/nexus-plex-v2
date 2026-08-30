@@ -25,7 +25,18 @@ export const ChatMessages: React.FC<ChatMessagesProps> = ({
   onClearChat,
 }) => {
   return (
-    <div className="flex-1 overflow-y-auto space-y-4 pr-2">
+    <div
+      className="flex-1 overflow-y-scroll overscroll-y-contain space-y-4 pr-2 chat-workspace-scroll"
+      style={{
+        flex: "1 1 0%",
+        overflowY: "scroll",
+        WebkitOverflowScrolling: "touch",
+        overscrollBehaviorY: "contain",
+        minHeight: 0,
+        touchAction: "pan-y",
+        paddingBottom: "calc(5rem + env(safe-area-inset-bottom, 0px))",
+      }}
+    >
       {messages.map((msg) => (
         <div key={msg.id} className={`flex gap-3 ${msg.sender === "user" ? "justify-end" : "justify-start"}`}>
           {msg.sender === "ai" && (

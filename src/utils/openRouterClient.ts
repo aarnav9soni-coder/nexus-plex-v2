@@ -99,7 +99,7 @@ export async function streamOpenRouterChat(options: OpenRouterStreamOptions): Pr
 
   const { openRouterSlug, pollinationsModel } = resolveModelMapping(model);
   const resolvedKey = apiKey?.trim() || getEffectiveOpenRouterKey(userEmail);
-  const sysPrompt = getEffectiveSystemPrompt(systemInstruction);
+  const sysPrompt = getEffectiveSystemPrompt(systemInstruction, undefined, undefined, model);
 
   let hasEmittedChunk = false;
 

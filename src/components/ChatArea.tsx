@@ -314,8 +314,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-6 pb-32 sm:pb-36 space-y-6 scrollbar-thin transition-colors"
+        className="flex-1 overflow-y-scroll overscroll-y-contain px-4 py-6 space-y-6 scrollbar-thin transition-colors chat-workspace-scroll"
         style={{
+          flex: "1 1 0%",
+          overflowY: "scroll",
+          WebkitOverflowScrolling: "touch",
+          overscrollBehaviorY: "contain",
+          minHeight: 0,
+          touchAction: "pan-y",
+          paddingBottom: "calc(5rem + env(safe-area-inset-bottom, 0px))",
           backgroundColor: "var(--app-bg)",
           color: "var(--app-text)",
           willChange: "transform",

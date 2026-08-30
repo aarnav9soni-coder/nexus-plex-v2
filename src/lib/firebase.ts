@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
   onAuthStateChanged,
   User as FirebaseUser,
@@ -103,7 +105,7 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
 }
 
 /**
- * Initiate Google Sign-In with Firebase Auth via Popup
+ * Initiate Google Sign-In with Firebase Auth via Dual-Method (Popup to Redirect fallback loop)
  */
 export async function signInWithGoogle(): Promise<{
   user: UserProfile | null;
@@ -111,7 +113,27 @@ export async function signInWithGoogle(): Promise<{
   isUnauthorizedDomain?: boolean;
 }> {
   try {
-    const result = await signInWithPopup(auth, googleAuthProvider);
+    let result: any = null;
+    try {
+      result = await signInWithPopup(auth, googleAuthProvider);
+    } catch (popupErr: any) {
+      const pCode = popupErr?.code || "";
+      const pMsg = popupErr?.message || "";
+
+      // If popup was blocked or cancelled, trigger fallback redirect
+      if (
+        pCode === "auth/popup-blocked" ||
+        pCode === "auth/cancelled-popup-request" ||
+        pCode === "auth/popup-closed-by-user" ||
+        pMsg.includes("popup")
+      ) {
+        console.log("[Firebase Auth] Popup blocked or closed; initiating signInWithRedirect fallback...");
+        await signInWithRedirect(auth, googleAuthProvider);
+        return { user: null, error: null };
+      }
+      throw popupErr;
+    }
+
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const token = credential?.accessToken;
     let profile = mapFirebaseUserToProfile(result.user, token);
@@ -122,18 +144,22 @@ export async function signInWithGoogle(): Promise<{
       profile = {
         ...profile,
         ...existingDoc,
-        // Preserve latest auth token and avatar
         token: token || profile.token,
         avatar: profile.avatar || existingDoc.avatar,
         name: profile.name || existingDoc.name,
       };
     } else {
-      // First-time user: initialize document in Firestore
       await saveUserProfileToFirestore(profile);
     }
 
-    // Persist locally for the active session
+    // Persist locally and sync state
     saveUser(profile);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
+      } catch (_) {}
+    }
 
     return { user: profile, error: null };
   } catch (err: any) {
@@ -162,6 +188,46 @@ export async function signInWithGoogle(): Promise<{
       isUnauthorizedDomain,
     };
   }
+}
+
+/**
+ * Checks for pending Google OAuth redirect completion on page load
+ */
+export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (result && result.user) {
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken;
+      let profile = mapFirebaseUserToProfile(result.user, token);
+
+      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+      if (existingDoc) {
+        profile = {
+          ...profile,
+          ...existingDoc,
+          token: token || profile.token,
+          avatar: profile.avatar || existingDoc.avatar,
+          name: profile.name || existingDoc.name,
+        };
+      } else {
+        await saveUserProfileToFirestore(profile);
+      }
+
+      saveUser(profile);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+          window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
+        } catch (_) {}
+      }
+
+      return profile;
+    }
+  } catch (err) {
+    console.warn("[Firebase Auth] Redirect result check error:", err);
+  }
+  return null;
 }
 
 /**

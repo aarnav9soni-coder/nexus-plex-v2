@@ -79,7 +79,7 @@ export async function streamGroqChat({
     return;
   }
 
-  const sysPrompt = getEffectiveSystemPrompt(systemInstruction);
+  const sysPrompt = getEffectiveSystemPrompt(systemInstruction, undefined, undefined, model);
 
   // Format OpenAI-compatible messages array
   const formattedMessages: Array<{ role: string; content: any }> = [
@@ -302,7 +302,7 @@ export async function callGroqApi({
     throw new Error("Groq API key required. Please enter your Groq API key in Settings.");
   }
 
-  const sysPrompt = getEffectiveSystemPrompt(systemInstruction);
+  const sysPrompt = getEffectiveSystemPrompt(systemInstruction, undefined, undefined, model);
   const formattedMessages = [
     { role: "system", content: sysPrompt },
     ...messages.map((m) => ({

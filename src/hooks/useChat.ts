@@ -17,6 +17,8 @@ import { checkCapabilityQuery } from "@/utils/capabilityRouter";
 import { generateImage } from "@/utils/imageEngine";
 import { startAsyncVideoGeneration, pollVideoGenerationStatus } from "@/utils/videoEngine";
 import { generateMusicTrack } from "@/utils/musicEngine";
+import { isIdentityQuestion, getIdentityResponse } from "@/utils/systemPrompt";
+import { getModelConfig } from "@/utils/modelConfig";
 
 export interface UseChatOptions {
   sessionId?: string;
@@ -82,7 +84,28 @@ export function useChat(options: UseChatOptions = {}) {
         files: customOptions.files,
       };
 
-      // 1. Check if user is asking about capabilities (e.g. "Can you make images?", "What can you generate?")
+      const requestedModel = customOptions.model || selectedModel || "gemini-3.7-flash";
+      const modelConfig = getModelConfig(requestedModel);
+      const friendlyModelName = modelConfig?.name || requestedModel;
+
+      // 1. Check if user is asking who you are / what model / who built you
+      if (isIdentityQuestion(promptText) && (!customOptions.files || customOptions.files.length === 0)) {
+        const aiMsgId = `ai_${Date.now()}`;
+        const aiMsg: ChatMessageData = {
+          id: aiMsgId,
+          sender: "ai",
+          text: getIdentityResponse(friendlyModelName),
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          isStreaming: false,
+          modelUsed: requestedModel,
+        };
+
+        setMessages((prev) => [...prev, userMsg, aiMsg]);
+        setIsLoading(false);
+        return;
+      }
+
+      // 2. Check if user is asking about capabilities (e.g. "Can you make images?", "What can you generate?")
       const capabilityCheck = checkCapabilityQuery(promptText);
       if (capabilityCheck.isCapabilityQuery) {
         const aiMsgId = `ai_${Date.now()}`;

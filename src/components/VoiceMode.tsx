@@ -16,6 +16,7 @@ import {
 import { useLiveVoiceWebSocket } from "@/hooks/useLiveVoiceWebSocket";
 import { FluidAudioCanvas } from "@/components/nexus/FluidAudioCanvas";
 import { unlockMobileAudioContext } from "@/utils/audioUnlock";
+import { VoiceSelector } from "@/components/VoiceSelector";
 
 export interface VoiceModeProps {
   isOpen?: boolean;
@@ -33,6 +34,8 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
     voiceState,
     isMuted,
     toggleMute,
+    activeVoice,
+    changeVoice,
     startSession,
     endSession,
     triggerInstantInterruption,
@@ -122,12 +125,12 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
   return (
     <div
       id="live-voice-overlay-container"
-      className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-3xl flex flex-col justify-between p-4 sm:p-8 animate-in fade-in duration-300 text-white font-sans overflow-hidden select-none"
+      className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-3xl flex flex-col justify-between p-4 sm:p-8 animate-in fade-in duration-300 text-white font-sans overflow-hidden select-none will-change-[transform,opacity] [transition:transform_0.35s_cubic-bezier(0.16,1,0.3,1),opacity_0.25s_ease]"
     >
       {/* Background Ambient Fluid Glow */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div
-          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full blur-[140px] transition-all duration-1000 opacity-60 ${
+          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] rounded-full blur-[140px] transition-all duration-1000 opacity-60 will-change-transform ${
             voiceState === "speaking"
               ? "bg-gradient-to-tr from-purple-600/30 via-indigo-600/30 to-fuchsia-600/25 scale-125"
               : voiceState === "listening"
@@ -140,7 +143,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
       </div>
 
       {/* Top Header Bar */}
-      <div className="relative z-10 flex items-center justify-between max-w-4xl mx-auto w-full pt-1">
+      <div className="relative z-10 flex items-center justify-between max-w-4xl mx-auto w-full pt-1 gap-2">
         <div className="flex items-center gap-3">
           <div className="relative flex items-center justify-center">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping absolute" />
@@ -149,32 +152,24 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
           <div className="flex flex-col">
             <span className="font-extrabold text-sm sm:text-base text-white tracking-wider flex items-center gap-2">
               NEXUS LIVE VOICE
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 font-mono tracking-normal flex items-center gap-1">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 font-mono tracking-normal hidden xs:flex items-center gap-1">
                 <Zap className="w-2.5 h-2.5" /> Full-Duplex 16kHz
               </span>
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              Zero-Latency Bidirectional Audio Streaming
+              Zero-Latency Live Audio Streaming
             </span>
           </div>
         </div>
 
         {/* Top Right Controls */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Voice Command Control Badge */}
-          <div
-            id="live-voice-command-badge"
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-medium shadow-md backdrop-blur-md"
-            title="Voice Command Control: Say 'Switch to a British accent' or 'Speak in French' anytime to dynamically change accents or language."
-          >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-            <span className="hidden md:inline text-[11px] font-semibold text-cyan-200">
-              Voice-Controlled Accent & Language
-            </span>
-            <span className="md:hidden text-[11px] font-semibold text-cyan-200">
-              Voice Command
-            </span>
-          </div>
+          {/* Live Voice Profile Selector */}
+          <VoiceSelector
+            value={activeVoice}
+            onChange={(newVoice) => changeVoice(newVoice)}
+            className="z-20"
+          />
 
           {/* Status Badge */}
           <div

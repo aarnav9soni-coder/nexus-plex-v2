@@ -809,11 +809,22 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     Prompt Input Locked
                   </p>
                   <p className="text-[11px] text-slate-400 truncate hidden xs:block">
-                    Please set your display name above to unlock chat & AI tools.
+                    Sign in with Google or enter your name to unlock the workspace.
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new CustomEvent("nexus-open-display-name-modal"));
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs transition-all cursor-pointer touch-manipulation"
+                >
+                  Enter Name
+                </button>
                 {onOpenAuth && (
                   <button
                     type="button"

@@ -199,6 +199,20 @@ body,
   user-select: text;
 }
 
+/* Chat Workspace Native App-Like Scrolling & Strict Containment */
+.chat-workspace-scroll {
+  flex: 1 1 0%;
+  overflow-y: scroll !important;
+  -webkit-overflow-scrolling: touch !important;
+  overscroll-behavior-y: contain !important;
+  min-height: 0 !important;
+  touch-action: pan-y !important;
+}
+
+.chat-stream-buffer {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)) !important;
+}
+
 button,
 input,
 textarea,
