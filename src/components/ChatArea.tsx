@@ -41,7 +41,7 @@ import { ChatHeader } from "./ChatHeader";
 import { showSuccess, showError } from "@/utils/toast";
 import { getModelConfig } from "@/utils/modelConfig";
 import { validateAndSanitizeDisplayName } from "@/utils/profanityFilter";
-import { NEXUS_USER_NAME_KEY } from "@/utils/userStore";
+import { NEXUS_USER_NAME_KEY, getStoredUser } from "@/utils/userStore";
 
 export function MinimalInlineIndicator({ text }: { text?: string }) {
   return (
@@ -148,9 +148,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Check if custom user name is configured
   const [hasCustomName, setHasCustomName] = useState(() => {
+    if (userName && userName.trim() && userName !== "User" && userName !== "Friend") return true;
+    if (userEmail && userEmail.trim()) return true;
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
-      return Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User");
+      if (stored && stored.trim() && stored !== "Friend" && stored !== "User") return true;
+      const storedUser = getStoredUser();
+      if (storedUser && (storedUser.name || storedUser.email)) return true;
     }
     return false;
   });
@@ -159,9 +163,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [inlineNameError, setInlineNameError] = useState("");
 
   useEffect(() => {
+    if ((userName && userName.trim() && userName !== "User" && userName !== "Friend") || (userEmail && userEmail.trim())) {
+      setHasCustomName(true);
+    }
+  }, [userName, userEmail]);
+
+  useEffect(() => {
     const handleNameSync = () => {
       const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
-      setHasCustomName(Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User"));
+      const storedUser = getStoredUser();
+      const hasName = Boolean(
+        (stored && stored.trim() && stored !== "Friend" && stored !== "User") ||
+        (storedUser && (storedUser.name || storedUser.email)) ||
+        (userName && userName.trim() && userName !== "User" && userName !== "Friend") ||
+        (userEmail && userEmail.trim())
+      );
+      setHasCustomName(hasName);
     };
     window.addEventListener("nexus-user-name-updated", handleNameSync);
     window.addEventListener("nexus-user-auth-change", handleNameSync);
@@ -169,7 +186,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       window.removeEventListener("nexus-user-name-updated", handleNameSync);
       window.removeEventListener("nexus-user-auth-change", handleNameSync);
     };
-  }, []);
+  }, [userName, userEmail]);
 
   // Dynamic rotating greeting interval
   useEffect(() => {

@@ -175,28 +175,30 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
         )}
 
         {/* Image Element */}
-        <img
-          src={currentUrl}
-          alt={prompt}
-          loading="eager"
-          decoding="async"
-          onLoad={() => {
-            setIsLoading(false);
-            setHasError(false);
-          }}
-          onError={() => {
-            setIsLoading(false);
-            setHasError(true);
-          }}
-          className={`w-full max-h-[600px] object-contain rounded-xl transition-all duration-300 shadow-lg ${
-            isLoading || hasError
-              ? "opacity-0 absolute inset-0 pointer-events-none"
-              : "opacity-100"
-          }`}
-          style={{
-            imageRendering: "auto",
-          }}
-        />
+        {currentUrl ? (
+          <img
+            src={currentUrl}
+            alt={prompt || "Generated AI visual"}
+            loading="eager"
+            decoding="async"
+            onLoad={() => {
+              setIsLoading(false);
+              setHasError(false);
+            }}
+            onError={() => {
+              setIsLoading(false);
+              setHasError(true);
+            }}
+            className={`w-full max-h-[600px] object-contain rounded-xl transition-all duration-300 shadow-lg ${
+              isLoading || hasError
+                ? "opacity-0 absolute inset-0 pointer-events-none"
+                : "opacity-100"
+            }`}
+            style={{
+              imageRendering: "auto",
+            }}
+          />
+        ) : null}
 
         {/* Click to expand hover hint */}
         {!isLoading && !hasError && (
@@ -254,11 +256,13 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
             className="relative flex-1 flex items-center justify-center max-w-5xl w-full my-3 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <img
-              src={currentUrl}
-              alt={prompt}
-              className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-2xl"
-            />
+            {currentUrl ? (
+              <img
+                src={currentUrl}
+                alt={prompt || "Generated AI visual"}
+                className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-2xl"
+              />
+            ) : null}
           </div>
 
           {prompt && (

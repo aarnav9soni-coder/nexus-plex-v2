@@ -269,8 +269,12 @@ export function ChatInput({
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-xs font-medium text-slate-200 transition-all hover:bg-slate-800 shrink-0"
             title="Account & Settings"
           >
-            <img src={currentUser.avatar} alt={currentUser.name} className="w-4 h-4 rounded-full object-cover" />
-            <span className="font-semibold text-[11px] truncate max-w-[110px]">{currentUser.name.split(" ")[0]}</span>
+            <img
+              src={currentUser.avatar || currentUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(currentUser.name || "User")}`}
+              alt={currentUser.name || "User"}
+              className="w-4 h-4 rounded-full object-cover"
+            />
+            <span className="font-semibold text-[11px] truncate max-w-[110px]">{(currentUser.name || "User").split(" ")[0]}</span>
           </button>
         ) : (
           <button

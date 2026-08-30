@@ -30,6 +30,11 @@ export function useGoogleAuth() {
           return;
         }
 
+        if (!user && !error) {
+          // Redirect flow was initiated
+          return;
+        }
+
         if (error || !user) {
           const errCode = (error as any)?.code || "";
           const errMsg = error?.message || "";

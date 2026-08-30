@@ -54,6 +54,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const { user, error, isUnauthorizedDomain: domainError } = await signInWithGoogle();
 
+      if (!user && !error) {
+        // Redirect flow initiated
+        return;
+      }
+
       if (domainError) {
         setIsUnauthorizedDomain(true);
         setIsGoogleLoading(false);

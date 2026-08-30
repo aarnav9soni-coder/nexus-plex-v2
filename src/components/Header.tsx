@@ -165,8 +165,8 @@ export const Header: React.FC<HeaderProps> = ({
                 title={user.name || "User Profile"}
               >
                 <img
-                  src={user.avatar}
-                  alt={user.name}
+                  src={user.avatar || user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(user.name || "User")}`}
+                  alt={user.name || "User"}
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover border shrink-0"
                   style={{ borderColor: "var(--app-accent-border)" }}
                 />
@@ -186,8 +186,8 @@ export const Header: React.FC<HeaderProps> = ({
                     style={{ borderColor: "var(--app-border)" }}
                   >
                     <img
-                      src={user.avatar}
-                      alt={user.name}
+                      src={user.avatar || user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(user.name || "User")}`}
+                      alt={user.name || "User"}
                       className="w-9 h-9 rounded-full object-cover border border-cyan-500/30 shrink-0"
                     />
                     <div className="min-w-0">
@@ -271,8 +271,8 @@ export const Header: React.FC<HeaderProps> = ({
                 {user ? (
                   <div className="flex items-center gap-2.5 px-2 py-1.5 border-b border-slate-800/60 pb-2">
                     <img
-                      src={user.avatar}
-                      alt={user.name}
+                      src={user.avatar || user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(user.name || "User")}`}
+                      alt={user.name || "User"}
                       className="w-8 h-8 rounded-full object-cover border border-cyan-500/40 shrink-0"
                     />
                     <div className="min-w-0">

@@ -203,9 +203,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [executionMode, setExecModeState] = useState<ExecutionMode>(getExecutionMode);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(user || getStoredUser());
   const [hasValidName, setHasValidName] = useState<boolean>(() => {
+    if (user?.name && user.name.trim()) return true;
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
-      return Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User");
+      if (stored && stored.trim()) return true;
+      const storedUser = getStoredUser();
+      if (storedUser?.name && storedUser.name.trim()) return true;
     }
     return false;
   });
@@ -294,7 +297,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     };
     const handleNameSync = () => {
       const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
-      setHasValidName(Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User"));
+      const storedUser = getStoredUser();
+      const isValid = Boolean(
+        (stored && stored.trim()) ||
+        (storedUser?.name && storedUser.name.trim()) ||
+        (user?.name && user.name.trim())
+      );
+      setHasValidName(isValid);
     };
 
     window.addEventListener("nexus-execution-mode-change" as any, handleModeChange);

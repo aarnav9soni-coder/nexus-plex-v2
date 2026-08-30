@@ -10,11 +10,14 @@ export interface UserApiKeys {
 }
 
 export interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  avatar: string;
+  id?: string;
+  displayName?: string;
+  name?: string;
+  email?: string;
+  photoURL?: string;
+  avatar?: string;
   token?: string;
+  isGuest?: boolean;
   authProvider?: "google" | "email" | "local" | "guest";
   notificationsEnabled?: boolean;
   createdAt?: string;
@@ -32,6 +35,7 @@ export interface UserProfile {
   updatedAt?: string;
 }
 
+export const NEXUS_USER_PROFILE_KEY = "nexus_user_profile";
 export const NEXUS_AUTH_USER_KEY = "nexus_plex_auth_user";
 export const LEGACY_AUTH_KEY = "ai_workspace_user_auth";
 export const NEXUS_USER_NAME_KEY = "nexus_user_display_name";
@@ -64,11 +68,16 @@ export function isPreviewEnvironment(): boolean {
  * Generates a standard authenticated user profile for preview environments.
  */
 export function createStandardPreviewUser(customName = "Aarnav"): UserProfile {
+  const name = customName || "Aarnav";
+  const avatar = `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(name)}`;
   return {
     id: "usr_aarnav_preview",
-    name: customName,
+    displayName: name,
+    name: name,
     email: "aarnav9soni@gmail.com",
-    avatar: "https://api.dicebear.com/7.x/bottts/svg?seed=Aarnav",
+    photoURL: avatar,
+    avatar: avatar,
+    isGuest: false,
     authProvider: "google",
     createdAt: new Date().toISOString(),
   };
@@ -80,6 +89,7 @@ export function getStoredUserName(): string | null {
     const directName = localStorage.getItem(NEXUS_USER_NAME_KEY);
     if (directName && directName.trim()) return directName.trim();
     const user = getStoredUser();
+    if (user?.displayName && user.displayName.trim()) return user.displayName.trim();
     if (user?.name && user.name.trim()) return user.name.trim();
   } catch (_) {}
   return null;
@@ -89,12 +99,23 @@ export function getStoredUser(): UserProfile | null {
   try {
     if (typeof window === "undefined") return null;
     const raw =
+      localStorage.getItem(NEXUS_USER_PROFILE_KEY) ||
       localStorage.getItem(NEXUS_AUTH_USER_KEY) ||
       localStorage.getItem(LEGACY_AUTH_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && parsed.email) {
-        return parsed as UserProfile;
+      if (parsed && typeof parsed === "object") {
+        const displayName = parsed.displayName || parsed.name || "User";
+        const photoURL = parsed.photoURL || parsed.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(displayName)}`;
+        return {
+          ...parsed,
+          id: parsed.id || parsed.uid || "usr_guest",
+          displayName,
+          name: displayName,
+          photoURL,
+          avatar: photoURL,
+          isGuest: parsed.isGuest !== undefined ? parsed.isGuest : false,
+        } as UserProfile;
       }
     }
   } catch (err) {
@@ -106,16 +127,27 @@ export function getStoredUser(): UserProfile | null {
 export function saveUser(user: UserProfile): void {
   try {
     if (typeof window === "undefined") return;
-    const serialized = JSON.stringify(user);
+    const displayName = user.displayName || user.name || "User";
+    const photoURL = user.photoURL || user.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(displayName)}`;
+    const normalized: UserProfile = {
+      ...user,
+      displayName,
+      name: displayName,
+      photoURL,
+      avatar: photoURL,
+      isGuest: user.isGuest !== undefined ? user.isGuest : false,
+    };
+    const serialized = JSON.stringify(normalized);
+    localStorage.setItem(NEXUS_USER_PROFILE_KEY, serialized);
     localStorage.setItem(NEXUS_AUTH_USER_KEY, serialized);
     localStorage.setItem(LEGACY_AUTH_KEY, serialized);
 
-    if (user.token) {
-      sessionStorage.setItem("ai_workspace_oauth_token", user.token);
+    if (normalized.token) {
+      sessionStorage.setItem("ai_workspace_oauth_token", normalized.token);
     }
 
     window.dispatchEvent(
-      new CustomEvent("nexus-user-auth-change", { detail: { user } })
+      new CustomEvent("nexus-user-auth-change", { detail: { user: normalized } })
     );
   } catch (err) {
     console.error("Error saving user to localStorage:", err);
@@ -125,6 +157,7 @@ export function saveUser(user: UserProfile): void {
 export function clearUser(): void {
   try {
     if (typeof window === "undefined") return;
+    localStorage.removeItem(NEXUS_USER_PROFILE_KEY);
     localStorage.removeItem(NEXUS_AUTH_USER_KEY);
     localStorage.removeItem(LEGACY_AUTH_KEY);
     sessionStorage.removeItem("ai_workspace_oauth_token");

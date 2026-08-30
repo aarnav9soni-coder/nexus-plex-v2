@@ -41,7 +41,8 @@ import {
   sanitizeChatSessions,
 } from "@/utils/chatStore";
 import { getStoredApiKeys, saveStoredApiKeys } from "@/utils/apiKeyStore";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { OnboardingScreen } from "@/components/OnboardingScreen";
 import { LiveVoiceModal } from "@/components/LiveVoiceModal";
 import { Header } from "@/components/Header";
 import { getStoredTheme, applyTheme } from "@/utils/theme";
@@ -112,6 +113,7 @@ export default function Index() {
 
   // User Auth State
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState<boolean>(false);
   const [pendingNameUser, setPendingNameUser] = useState<UserProfile | null>(null);
@@ -142,8 +144,8 @@ export default function Index() {
     if (pending) {
       pendingAuthPromptRef.current = null;
       setPendingAuthPrompt(null);
-      if (userProfile?.name) {
-        showSuccess(`Welcome, ${userProfile.name}! Sending your prompt now...`);
+      if (userProfile?.displayName || userProfile?.name) {
+        showSuccess(`Welcome, ${userProfile.displayName || userProfile.name}! Sending your prompt now...`);
       }
       setTimeout(() => {
         handleSendMessage(pending.text, pending.files, userProfile);
@@ -154,98 +156,56 @@ export default function Index() {
     executePendingPromptRef.current(userProfile);
   };
 
-  // Load saved user & theme on mount (Direct frictionless landing without blocking modals)
+  // 1. REWRITE THE ROOT AUTH & STATE ENGINE (Instant Load + Firebase Fallback)
   useEffect(() => {
     applyTheme(getStoredTheme());
-    try {
-      const savedUser = getStoredUser();
-      if (savedUser) {
-        setUser(savedUser);
-      } else if (isPreviewEnvironment()) {
-        const previewUser = createStandardPreviewUser("Aarnav");
-        saveUser(previewUser);
-        setUser(previewUser);
+
+    // 1. Check Local Storage First (Instant Load)
+    const cachedUser = localStorage.getItem("nexus_user_session");
+    if (cachedUser) {
+      try {
+        const parsed = JSON.parse(cachedUser);
+        const profile: UserProfile = {
+          displayName: parsed.displayName || parsed.name || "User",
+          name: parsed.displayName || parsed.name || "User",
+          email: parsed.email || "",
+          photoURL: parsed.photoURL || parsed.avatar || "",
+          avatar: parsed.photoURL || parsed.avatar || "",
+          isGuest: parsed.isGuest !== undefined ? parsed.isGuest : false,
+          authProvider: parsed.isGuest ? "guest" : "google",
+          id: parsed.id || parsed.uid || (parsed.isGuest ? "guest_user" : "google_user"),
+        };
+        setUser(profile);
+        saveUser(profile);
+        setIsAuthLoading(false);
+        return;
+      } catch (e) {
+        localStorage.removeItem("nexus_user_session");
       }
-      // Check if user just completed a signInWithRedirect
-      checkGoogleRedirectResult().then((redirectUser) => {
-        if (redirectUser) {
-          setUser(redirectUser);
-        }
-      });
-    } catch (err) {
-      console.error("Failed to load user auth:", err);
     }
 
-    // Set up Firebase Auth state listener
-    const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        const baseProfile = mapFirebaseUserToProfile(fbUser);
-        let profile = baseProfile;
-        let hasAnyApiKey = false;
-
-        try {
-          // Fetch user profile from users/{userId} in Firestore
-          const remoteDoc = await getUserProfileFromFirestore(fbUser.uid);
-          if (remoteDoc) {
-            profile = {
-              ...profile,
-              ...remoteDoc,
-            };
-
-            const extractedKeys: any = {};
-            if (remoteDoc.geminiApiKey) extractedKeys.gemini = remoteDoc.geminiApiKey;
-            if (remoteDoc.openAiApiKey) extractedKeys.openai = remoteDoc.openAiApiKey;
-            if (remoteDoc.groqApiKey) extractedKeys.groq = remoteDoc.groqApiKey;
-            if (remoteDoc.openRouterApiKey) extractedKeys.openrouter = remoteDoc.openRouterApiKey;
-            if (remoteDoc.anthropicApiKey) extractedKeys.anthropic = remoteDoc.anthropicApiKey;
-            if (remoteDoc.xaiApiKey) extractedKeys.xai = remoteDoc.xaiApiKey;
-            if (remoteDoc.apiKeys) {
-              Object.assign(extractedKeys, remoteDoc.apiKeys);
-            }
-
-            if (Object.keys(extractedKeys).length > 0) {
-              saveStoredApiKeys(extractedKeys, profile.email, remoteDoc.keyStatuses);
-            }
-          }
-
-          const userKeys = getStoredApiKeys(profile.email);
-          hasAnyApiKey = Boolean(
-            userKeys.gemini ||
-            userKeys.openai ||
-            userKeys.anthropic ||
-            userKeys.xai ||
-            userKeys.groq ||
-            userKeys.openrouter
-          );
-        } catch (fetchErr) {
-          console.warn("[Firestore] Error fetching user profile on auth change:", fetchErr);
-        }
-
-        const customDisplayName = getStoredUserName();
-        if (customDisplayName) {
-          profile.name = customDisplayName;
-        }
-
-        saveUser(profile);
-        setUser(profile);
-        setIsAuthModalOpen(false);
-
-        // Check if user has confirmed preferred display name; if not, show DisplayNameModal
-        if (!customDisplayName) {
-          setPendingNameUser(profile);
-          setIsDisplayNameModalOpen(true);
-        } else {
-          // Execute pending prompt if user already has display name configured
-          executePendingPrompt(profile);
-        }
-      } else {
-        const current = getStoredUser();
-        if (current && current.authProvider === "google") {
-          setUser(null);
-          purgeAllUserDataAndLocalState();
-        }
+    // 2. Firebase Observer Fallback
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        const activeProfile: UserProfile = {
+          displayName: firebaseUser.displayName || "User",
+          name: firebaseUser.displayName || "User",
+          email: firebaseUser.email || "",
+          photoURL: firebaseUser.photoURL || "",
+          avatar: firebaseUser.photoURL || "",
+          isGuest: false,
+          authProvider: "google",
+          id: firebaseUser.uid,
+        };
+        setUser(activeProfile);
+        saveUser(activeProfile);
+        localStorage.setItem("nexus_user_session", JSON.stringify(activeProfile));
       }
+      setIsAuthLoading(false);
     });
+
+    // Trigger background Geolocation & live weather detection
+    initGeoWeather().catch((err) => console.log("[GeoWeather] Initial request:", err));
 
     const handleFallbackFailedEvent = (e: any) => {
       const detail = e.detail;
@@ -270,14 +230,12 @@ export default function Index() {
       }
     };
 
-    // Trigger background Geolocation & live weather detection
-    initGeoWeather().catch((err) => console.log("[GeoWeather] Initial request:", err));
-
     window.addEventListener("nexus-fallback-key-failed" as any, handleFallbackFailedEvent);
     window.addEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
     window.addEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
+
     return () => {
-      unsubscribeAuth();
+      unsubscribe();
       window.removeEventListener("nexus-fallback-key-failed" as any, handleFallbackFailedEvent);
       window.removeEventListener("nexus-user-auth-change" as any, handleUserAuthChange);
       window.removeEventListener("nexus-session-title-updated" as any, handleSessionTitleChange);
@@ -407,13 +365,18 @@ export default function Index() {
     const customDisplayName = getStoredUserName();
     if (customDisplayName) {
       updatedProfile.name = customDisplayName;
+    } else if (updatedProfile.name && updatedProfile.name.trim()) {
+      localStorage.setItem(NEXUS_USER_NAME_KEY, updatedProfile.name.trim());
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: updatedProfile.name.trim() } }));
+      }
     }
 
     setUser(updatedProfile);
     saveUser(updatedProfile);
     setIsAuthModalOpen(false);
 
-    if (!customDisplayName) {
+    if (!customDisplayName && (!updatedProfile.name || updatedProfile.name === "User" || updatedProfile.name === "Friend")) {
       setPendingNameUser(updatedProfile);
       setIsDisplayNameModalOpen(true);
     } else {
@@ -428,23 +391,73 @@ export default function Index() {
     }
   };
 
+  // 2. FAILSAFE GOOGLE SIGN-IN & GUEST UNLOCK
+  const handleGoogleSignIn = async () => {
+    const provider = new GoogleAuthProvider();
+    try {
+      const result = await signInWithPopup(auth, provider);
+      const profile: UserProfile = {
+        displayName: result.user.displayName || "User",
+        name: result.user.displayName || "User",
+        email: result.user.email || "",
+        photoURL: result.user.photoURL || "",
+        avatar: result.user.photoURL || "",
+        isGuest: false,
+        authProvider: "google",
+        id: result.user.uid,
+      };
+      setUser(profile);
+      saveUser(profile);
+      localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+      showSuccess(`Welcome, ${profile.displayName}!`);
+    } catch (error) {
+      console.warn("Google Auth popup failed or domain restricted. Activating Guest Mode:", error);
+      // Instant Failsafe Guest Profile
+      const guestProfile: UserProfile = {
+        displayName: "Guest User",
+        name: "Guest User",
+        email: "",
+        photoURL: "",
+        avatar: "",
+        isGuest: true,
+        authProvider: "guest",
+        id: "guest_" + Date.now(),
+      };
+      setUser(guestProfile);
+      saveUser(guestProfile);
+      localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
+      showSuccess("Entered as Guest User");
+    }
+  };
+
+  const handleManualNameSubmit = (enteredName: string) => {
+    const nameToSave = enteredName.trim() || "User";
+    const guestProfile: UserProfile = {
+      displayName: nameToSave,
+      name: nameToSave,
+      email: "",
+      photoURL: "",
+      avatar: "",
+      isGuest: true,
+      authProvider: "guest",
+      id: "guest_" + Date.now(),
+    };
+    setUser(guestProfile);
+    saveUser(guestProfile);
+    localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
+    showSuccess(`Welcome, ${nameToSave}!`);
+  };
+
   const handleSignOut = async () => {
-    const currentEmail = user?.email;
-    // 1. Purge all cached API keys and tokens from local state / localStorage so the next user never inherits previous keys
-    purgeAllUserDataAndLocalState();
-
-    // 2. Sign out from Firebase Auth
-    await signOutFirebase();
-
-    // 3. Clear all workspace memory and cleanly reload fresh session
-    const { sessions: initialSessions, messagesMap: initialMsgs } = loadUserSessionsFromStorage(undefined);
+    localStorage.removeItem("nexus_user_session");
+    localStorage.removeItem("nexus_user_profile");
+    try {
+      await signOut(auth);
+    } catch (_) {}
+    clearUser();
     setUser(null);
-    setSessions(initialSessions);
-    setMessagesMap(initialMsgs);
-    setActiveSessionId(initialSessions[0]?.id || "");
     setShowProfileMenu(false);
-    setIsAuthModalOpen(false);
-    showSuccess(`Signed out from ${currentEmail || "account"}. Local keys purged.`);
+    showSuccess("Signed out successfully");
   };
 
   // Create a new Chat Session
@@ -1273,57 +1286,36 @@ export default function Index() {
 
   const currentMessages = messagesMap[activeSessionId] || [];
 
-  return (
-    <div
-      className="flex flex-col h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
-      style={{
-        height: "100dvh",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-        backgroundColor: "var(--app-bg)",
-        color: "var(--app-text)",
-      }}
-    >
-      {/* Prompt-Triggered Google Sign-In Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setPendingAuthPrompt(null);
-          pendingAuthPromptRef.current = null;
-        }}
-        onLogin={handleLogin}
-        brandName={BRAND_NAME}
-        pendingPromptText={pendingAuthPrompt?.text || ""}
-      />
+  if (isAuthLoading) {
+    return (
+      <div className="flex h-[100dvh] w-full items-center justify-center bg-black text-white font-sans">
+        <div className="animate-pulse text-lg tracking-wider">INITIALIZING NEXUS PLEX...</div>
+      </div>
+    );
+  }
 
-      {/* Post-Login Display Name Setup Modal */}
-      <DisplayNameModal
-        isOpen={isDisplayNameModalOpen}
-        user={pendingNameUser || user}
-        onComplete={(updatedUser) => {
-          setIsDisplayNameModalOpen(false);
-          setPendingNameUser(null);
-          setUser(updatedUser);
-          saveUser(updatedUser);
-          executePendingPrompt(updatedUser);
-          const userKeys = getStoredApiKeys(updatedUser.email);
-          const hasAnyKey = Boolean(
-            userKeys.gemini ||
-            userKeys.openai ||
-            userKeys.anthropic ||
-            userKeys.xai ||
-            userKeys.groq ||
-            userKeys.openrouter
-          );
-          if (updatedUser.authProvider === "google" && !hasAnyKey && !pendingAuthPromptRef.current) {
-            setIsSettingsOpen(true);
-          }
-        }}
-        brandName={BRAND_NAME}
-        pendingPromptText={pendingAuthPrompt?.text || ""}
-      />
+  return (
+    <div className="relative h-[100dvh] w-full overflow-hidden flex flex-col bg-background">
+      {!user ? (
+        /* SCREEN 1: ONBOARDING GATEWAY (ONLY RENDERED WHEN USER IS NULL) */
+        <OnboardingScreen
+          onGoogleSignIn={handleGoogleSignIn}
+          onNameSubmit={handleManualNameSubmit}
+          brandName={BRAND_NAME}
+        />
+      ) : (
+        /* SCREEN 2: MAIN WORKSPACE (RENDERED ONLY WHEN USER EXISTS) */
+        <div
+          className="flex flex-col h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
+          style={{
+            height: "100dvh",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            backgroundColor: "var(--app-bg)",
+            color: "var(--app-text)",
+          }}
+        >
 
       {/* Interactive Capabilities Explorer Modal */}
       <CapabilitiesModal
@@ -1531,6 +1523,8 @@ export default function Index() {
           selectedModel={selectedModel}
           userEmail={user?.email}
         />
+      )}
+        </div>
       )}
     </div>
   );

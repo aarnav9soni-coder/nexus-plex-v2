@@ -7,6 +7,8 @@ import {
   getRedirectResult,
   signOut as firebaseSignOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   User as FirebaseUser,
   Auth,
 } from "firebase/auth";
@@ -30,33 +32,61 @@ import { ChatMessageData } from "@/utils/GeminiClient";
 import { ChatSession } from "@/components/Sidebar";
 
 export interface FirebaseConfig {
-  projectId: string;
-  appId: string;
   apiKey: string;
   authDomain: string;
-  firestoreDatabaseId?: string;
+  projectId: string;
   storageBucket?: string;
   messagingSenderId?: string;
+  appId: string;
   measurementId?: string;
+  firestoreDatabaseId?: string;
   oAuthClientId?: string;
 }
 
-const config: FirebaseConfig = firebaseConfigJson as FirebaseConfig;
+export const firebaseConfig: FirebaseConfig = {
+  apiKey: firebaseConfigJson.apiKey,
+  authDomain: firebaseConfigJson.authDomain,
+  projectId: firebaseConfigJson.projectId,
+  storageBucket: firebaseConfigJson.storageBucket,
+  messagingSenderId: firebaseConfigJson.messagingSenderId,
+  appId: firebaseConfigJson.appId,
+  measurementId: firebaseConfigJson.measurementId || undefined,
+  oAuthClientId: firebaseConfigJson.oAuthClientId || undefined,
+};
 
+// Initialize Firebase App
 export const firebaseApp: FirebaseApp =
-  getApps().length === 0 ? initializeApp(config) : getApp();
+  getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
+export const app: FirebaseApp = firebaseApp;
+
+// Initialize Firebase Auth
 export const auth: Auth = getAuth(firebaseApp);
 
+// Configure permanent browser local persistence for Auth
+if (typeof window !== "undefined") {
+  setPersistence(auth, browserLocalPersistence).catch((err) => {
+    console.warn("[Firebase Auth] setPersistence warning:", err);
+  });
+}
+
+// Initialize Firestore
 export const db: Firestore =
-  config.firestoreDatabaseId && config.firestoreDatabaseId !== "(default)"
-    ? getFirestore(firebaseApp, config.firestoreDatabaseId)
+  firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)"
+    ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
     : getFirestore(firebaseApp);
 
-export const googleAuthProvider = new GoogleAuthProvider();
-googleAuthProvider.setCustomParameters({
+// Initialize Google Auth Provider
+export const googleProvider: GoogleAuthProvider = new GoogleAuthProvider();
+googleProvider.addScope("email");
+googleProvider.addScope("profile");
+googleProvider.addScope("openid");
+googleProvider.setCustomParameters({
   prompt: "select_account",
 });
+
+// Alias for backwards compatibility
+export const googleAuthProvider = googleProvider;
 
 /**
  * Maps a Firebase user to the application's UserProfile type
@@ -92,10 +122,13 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
 
   return {
     id: fbUser.uid,
+    displayName: name,
     name,
     email,
+    photoURL: avatar,
     avatar,
     token: token || undefined,
+    isGuest: false,
     authProvider: "google",
     notificationsEnabled: true,
     createdAt: fbUser.metadata?.creationTime
@@ -105,33 +138,72 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
 }
 
 /**
- * Initiate Google Sign-In with Firebase Auth via Dual-Method (Popup to Redirect fallback loop)
+ * Initiate Google Sign-In with Firebase Auth via resilient Dual-Method (Popup with automatic Redirect fallback)
  */
 export async function signInWithGoogle(): Promise<{
   user: UserProfile | null;
   error: Error | null;
   isUnauthorizedDomain?: boolean;
 }> {
+  const provider = googleProvider;
+  provider.setCustomParameters({ prompt: "select_account" });
+
   try {
     let result: any = null;
     try {
-      result = await signInWithPopup(auth, googleAuthProvider);
+      result = await signInWithPopup(auth, provider);
     } catch (popupErr: any) {
       const pCode = popupErr?.code || "";
       const pMsg = popupErr?.message || "";
 
-      // If popup was blocked or cancelled, trigger fallback redirect
+      // If domain itself is unauthorized, redirect will also fail with unauthorized-domain
+      if (
+        pCode === "auth/unauthorized-domain" ||
+        pMsg.includes("unauthorized-domain") ||
+        pMsg.includes("unauthorized domain")
+      ) {
+        return {
+          user: null,
+          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
+          isUnauthorizedDomain: true,
+        };
+      }
+
+      // Check for popup failure, block, or iframe constraints that require redirect fallback
       if (
         pCode === "auth/popup-blocked" ||
-        pCode === "auth/cancelled-popup-request" ||
         pCode === "auth/popup-closed-by-user" ||
-        pMsg.includes("popup")
+        pCode === "auth/cancelled-popup-request" ||
+        pCode === "auth/operation-not-supported-in-this-environment" ||
+        pMsg.includes("popup") ||
+        pMsg.includes("blocked")
       ) {
-        console.log("[Firebase Auth] Popup blocked or closed; initiating signInWithRedirect fallback...");
-        await signInWithRedirect(auth, googleAuthProvider);
-        return { user: null, error: null };
+        try {
+          await signInWithRedirect(auth, provider);
+          return { user: null, error: null };
+        } catch (redirectErr: any) {
+          const rCode = redirectErr?.code || "";
+          const rMsg = redirectErr?.message || "";
+          if (
+            rCode === "auth/unauthorized-domain" ||
+            rMsg.includes("unauthorized-domain") ||
+            rMsg.includes("unauthorized domain")
+          ) {
+            return {
+              user: null,
+              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
+              isUnauthorizedDomain: true,
+            };
+          }
+          console.warn("[Firebase Auth] Redirect fallback notice:", redirectErr);
+          throw redirectErr;
+        }
       }
       throw popupErr;
+    }
+
+    if (!result?.user) {
+      return { user: null, error: new Error("No user returned from Google Auth") };
     }
 
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -139,17 +211,21 @@ export async function signInWithGoogle(): Promise<{
     let profile = mapFirebaseUserToProfile(result.user, token);
 
     // Fetch existing profile from Firestore to recover saved API keys and settings
-    const existingDoc = await getUserProfileFromFirestore(result.user.uid);
-    if (existingDoc) {
-      profile = {
-        ...profile,
-        ...existingDoc,
-        token: token || profile.token,
-        avatar: profile.avatar || existingDoc.avatar,
-        name: profile.name || existingDoc.name,
-      };
-    } else {
-      await saveUserProfileToFirestore(profile);
+    try {
+      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+      if (existingDoc) {
+        profile = {
+          ...profile,
+          ...existingDoc,
+          token: token || profile.token,
+          avatar: profile.avatar || existingDoc.avatar,
+          name: profile.name || existingDoc.name,
+        };
+      } else {
+        await saveUserProfileToFirestore(profile);
+      }
+    } catch (fsErr) {
+      console.warn("[Firebase Auth] Firestore user profile sync notice:", fsErr);
     }
 
     // Persist locally and sync state
@@ -171,16 +247,9 @@ export async function signInWithGoogle(): Promise<{
       errMsg.includes("unauthorized domain") ||
       errMsg.includes("auth/operation-not-allowed");
 
-    const currentHost = typeof window !== "undefined" ? window.location.hostname : "your-domain.com";
-
-    if (isUnauthorizedDomain) {
-      console.warn(`[Firebase Auth] Domain restriction detected for "${currentHost}". Add this domain in Firebase Console -> Authentication -> Settings -> Authorized Domains.`);
-    } else {
-      console.warn("[Firebase Auth] Google Sign-In error:", {
-        code: errCode,
-        message: errMsg,
-      });
-    }
+    console.warn(
+      `[Firebase Auth] Google Sign-In error (${errCode || "unknown"}): ${errMsg}. Handling with resilient fallback.`
+    );
 
     return {
       user: null,
@@ -188,6 +257,81 @@ export async function signInWithGoogle(): Promise<{
       isUnauthorizedDomain,
     };
   }
+}
+
+/**
+ * Creates a standard Guest User Profile for zero-friction fallback
+ */
+export function createGuestProfile(name: string = "Guest User"): UserProfile {
+  const guestId = "guest_" + Date.now();
+  const guestProfile: UserProfile = {
+    id: guestId,
+    displayName: name,
+    name: name,
+    email: "",
+    photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(name)}`,
+    avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(name)}`,
+    isGuest: true,
+    authProvider: "guest",
+    notificationsEnabled: true,
+    createdAt: new Date().toLocaleDateString(),
+  };
+
+  try {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
+      localStorage.setItem("nexus_user_profile", JSON.stringify(guestProfile));
+      localStorage.setItem(NEXUS_USER_NAME_KEY, name);
+    }
+  } catch (_) {}
+
+  return guestProfile;
+}
+
+/**
+ * Robust authentication handler for Google provider that ensures compatibility with restricted domains
+ * by defaulting to guest authentication if auth fails or domain is restricted.
+ */
+export async function signInWithGoogleOrGuest(
+  fallbackName: string = "Guest User"
+): Promise<{ user: UserProfile; wasFallback: boolean; error?: Error }> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    if (result?.user) {
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const token = credential?.accessToken;
+      const profile = mapFirebaseUserToProfile(result.user, token);
+
+      try {
+        const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+        if (existingDoc) {
+          Object.assign(profile, existingDoc);
+        } else {
+          await saveUserProfileToFirestore(profile);
+        }
+      } catch (fsErr) {
+        console.warn("[Firebase Auth] Profile sync notice:", fsErr);
+      }
+
+      saveUser(profile);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+        localStorage.setItem("nexus_user_profile", JSON.stringify(profile));
+      }
+
+      return { user: profile, wasFallback: false };
+    }
+  } catch (error: any) {
+    console.warn(
+      "[Firebase Auth] Google Provider encountered error or domain restriction. Defaulting to Guest Authentication:",
+      error
+    );
+  }
+
+  // Activate Guest Profile Fallback
+  const guest = createGuestProfile(fallbackName);
+  saveUser(guest);
+  return { user: guest, wasFallback: true };
 }
 
 /**
@@ -201,17 +345,21 @@ export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
       const token = credential?.accessToken;
       let profile = mapFirebaseUserToProfile(result.user, token);
 
-      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
-      if (existingDoc) {
-        profile = {
-          ...profile,
-          ...existingDoc,
-          token: token || profile.token,
-          avatar: profile.avatar || existingDoc.avatar,
-          name: profile.name || existingDoc.name,
-        };
-      } else {
-        await saveUserProfileToFirestore(profile);
+      try {
+        const existingDoc = await getUserProfileFromFirestore(result.user.uid);
+        if (existingDoc) {
+          profile = {
+            ...profile,
+            ...existingDoc,
+            token: token || profile.token,
+            avatar: profile.avatar || existingDoc.avatar,
+            name: profile.name || existingDoc.name,
+          };
+        } else {
+          await saveUserProfileToFirestore(profile);
+        }
+      } catch (fsErr) {
+        console.warn("[Firebase Auth] Firestore user profile sync notice on redirect:", fsErr);
       }
 
       saveUser(profile);
@@ -224,8 +372,18 @@ export async function checkGoogleRedirectResult(): Promise<UserProfile | null> {
 
       return profile;
     }
-  } catch (err) {
-    console.warn("[Firebase Auth] Redirect result check error:", err);
+  } catch (err: any) {
+    const errCode = err?.code || "";
+    const errMsg = err?.message || "";
+    if (
+      errCode === "auth/unauthorized-domain" ||
+      errMsg.includes("unauthorized-domain") ||
+      errMsg.includes("unauthorized domain")
+    ) {
+      // Expected in unwhitelisted preview/sandboxed domains
+      return null;
+    }
+    console.warn("[Firebase Auth] Redirect result check notice:", err);
   }
   return null;
 }

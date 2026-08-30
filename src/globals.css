@@ -484,13 +484,17 @@ html, body, #root {
   }
 }
 
-/* Touch action manipulation for snappy mobile interaction (eliminates double-tap zoom delay) */
+/* Touch action manipulation globally across interactive inputs, controls, and floating dock buttons (disables touch zoom delay) */
 button,
 [role="button"],
-input[type="button"],
-input[type="submit"],
-input[type="reset"],
-.touch-manipulation {
+input,
+textarea,
+select,
+.touch-manipulation,
+.floating-dock,
+.action-pill,
+.chat-dock,
+.dock-button {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
