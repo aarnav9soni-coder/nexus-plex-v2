@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { getStoredApiKeys } from "@/utils/apiKeyStore";
 import { getStoredUserName } from "@/utils/userStore";
+import { unlockMobileAudioContext, getUnlockedAudioContext } from "@/utils/audioUnlock";
+import { getInitialSpeechLanguage, getLanguageInfo } from "@/utils/speechLanguages";
 
 export type LiveVoiceState =
   | "disconnected"
@@ -14,12 +16,26 @@ export type LiveVoiceState =
 
 export interface UseLiveVoiceWebSocketOptions {
   selectedVoice?: string;
+  selectedLanguage?: string;
   userEmail?: string;
   onTranscript?: (role: "user" | "model", text: string) => void;
   onError?: (errMessage: string) => void;
 }
 
-// Convert Float32Array channel data from Web Audio to 16-bit PCM Little Endian Base64
+export const LIVE_VOICE_SYSTEM_INSTRUCTION = (userName?: string) =>
+  `You are Nexus Plex, an ultra-responsive, zero-latency conversational AI voice assistant engineered by Aarnav.
+
+VOICE COMMAND ACCENT, VOCAL STYLE & LANGUAGE CONTROL:
+- You operate under direct real-time VOICE COMMAND CONTROL for all accents, dialects, vocal styles, and languages.
+- Whenever the user asks, commands, or suggests that you switch your accent (e.g. "Switch to a British accent", "Speak with an Australian accent", "Talk with a French accent", "Use a Scottish accent", "Speak in an Indian English accent", "Switch to an Irish / Southern American / Jamaican / German / Japanese / Italian accent", "Talk like a pirate", etc.), you MUST IMMEDIATELY and authentically adopt that requested accent in your very next breath!
+- Whenever the user tells or asks you to switch languages (e.g. "Speak in Spanish", "Parle français", "Switch to Hindi", "Speak in German", "Talk in Japanese", "Switch to Italian / Mandarin / Portuguese / Russian", etc.), you MUST IMMEDIATELY transition to fluent, natural speech in that language and remain in it until instructed otherwise.
+- Whenever the user asks you to modify tone or energy (e.g. "Speak faster", "Sound more excited", "Whisper", "Speak deeper"), adapt your vocal delivery dynamically.
+- Always execute voice commands naturally and effortlessly.
+
+SPOKEN CONVERSATION & SPEED:
+1. Spoken Conversational Style: Speak in natural, fluid, expressive sentences (1 to 3 short sentences per turn). Keep conversation lively, punchy, and interactive.
+2. Spoken Formatting: NEVER output raw markdown symbols, bullet points, asterisks, hash signs (#), backticks, or raw code blocks in spoken audio. Convert all concepts into natural spoken prose.
+3. Attribution: If asked about your creators or identity, state you are Nexus Plex, engineered by Aarnav.${userName ? `\n- The user's name is ${userName}. Address them naturally when appropriate.` : ""}`;
 function floatTo16BitPCMBase64(float32Array: Float32Array): string {
   const buffer = new ArrayBuffer(float32Array.length * 2);
   const view = new DataView(buffer);
@@ -57,6 +73,9 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
   const [voiceState, setVoiceState] = useState<LiveVoiceState>("disconnected");
   const [isMuted, setIsMuted] = useState(false);
   const [activeVoice, setActiveVoice] = useState(options.selectedVoice || "Zephyr");
+  const [activeLanguage, setActiveLanguage] = useState(
+    options.selectedLanguage || getInitialSpeechLanguage()
+  );
   const [userTranscript, setUserTranscript] = useState("");
   const [aiTranscript, setAiTranscript] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -173,40 +192,56 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
   // Setup input microphone capture with echo cancellation & VAD
   const startMicrophoneCapture = useCallback(async () => {
     try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!inputAudioCtxRef.current) {
-        inputAudioCtxRef.current = new AudioContextClass({ sampleRate: 16000 });
+      // 1. Explicitly unlock AudioContext within touch/click pipeline
+      const unlockedCtx = await unlockMobileAudioContext();
+      inputAudioCtxRef.current = unlockedCtx;
+
+      if (unlockedCtx.state === "suspended") {
+        await unlockedCtx.resume();
       }
 
-      const inputCtx = inputAudioCtxRef.current;
-      if (inputCtx.state === "suspended") {
-        await inputCtx.resume();
-      }
-
-      // Hardware-level AEC, NS, AGC
-      const stream = await navigator.mediaDevices.getUserMedia({
+      // Strict Mobile Microphone Constraints
+      const constraints: MediaStreamConstraints = {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          channelCount: 1,
           sampleRate: 16000,
+          channelCount: 1,
         },
-      });
+        video: false,
+      };
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (strictErr) {
+        console.warn("[Live Voice Mic] Strict constraint fallback:", strictErr);
+        // Fallback for browsers that reject sampleRate specification in getUserMedia
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+      }
+
       micStreamRef.current = stream;
 
-      const source = inputCtx.createMediaStreamSource(stream);
-      const analyser = inputCtx.createAnalyser();
+      const source = unlockedCtx.createMediaStreamSource(stream);
+      const analyser = unlockedCtx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.8;
       inputAnalyserRef.current = analyser;
 
-      const processor = inputCtx.createScriptProcessor(2048, 1, 1);
+      const processor = unlockedCtx.createScriptProcessor(2048, 1, 1);
       micProcessorRef.current = processor;
 
       source.connect(analyser);
       analyser.connect(processor);
-      processor.connect(inputCtx.destination);
+      processor.connect(unlockedCtx.destination);
 
       processor.onaudioprocess = (e) => {
         if (isMutedRef.current) {
@@ -232,6 +267,9 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
           if (consecutiveUserSpeechRef.current >= 2) {
             triggerInstantInterruption();
             consecutiveUserSpeechRef.current = 0;
+            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+              wsRef.current.send(JSON.stringify({ type: "interrupt" }));
+            }
           }
         } else if (rms <= 0.015) {
           consecutiveUserSpeechRef.current = 0;
@@ -277,19 +315,20 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      const langInfo = getLanguageInfo(activeLanguage);
+      const languageName = langInfo?.name || "English (US)";
+
       ws.onopen = async () => {
         console.log("[Live Voice] WebSocket connected to full-duplex endpoint");
-        // Initialize Gemini Live Session
+        // Initialize Gemini Live Session with dynamic voice command accent & language versatility
         ws.send(
           JSON.stringify({
             type: "init",
             apiKey: customGeminiKey,
             voice: activeVoice,
+            language: activeLanguage,
             userName: storedName,
-            systemInstruction: `You are Nexus Plex, an ultra-low-latency, conversational AI voice companion engineered by Aarnav.
-- Tone: Natural, friendly, concise spoken responses (1 to 2 short conversational sentences).
-- Interactivity: Answer immediately and smoothly.
-- Developer attribution: If asked who made you, state you were engineered by Aarnav.`,
+            systemInstruction: LIVE_VOICE_SYSTEM_INSTRUCTION(storedName),
           })
         );
 
@@ -358,7 +397,7 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
       setErrorMessage(err.message || "Failed to start Live Voice session");
       setVoiceState("error");
     }
-  }, [activeVoice, options, playAudioDelta, startMicrophoneCapture, stopAllPlayback]);
+  }, [activeLanguage, activeVoice, options, playAudioDelta, startMicrophoneCapture, stopAllPlayback]);
 
   // Clean disconnect & tear down audio graphs
   const endSession = useCallback(() => {
@@ -413,17 +452,72 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
         const keys = getStoredApiKeys(options.userEmail);
         const customGeminiKey = (keys.gemini || "").trim();
         const storedName = getStoredUserName();
+        const langInfo = getLanguageInfo(activeLanguage);
+        const languageName = langInfo?.name || "English (US)";
+
         wsRef.current.send(
           JSON.stringify({
             type: "init",
             apiKey: customGeminiKey,
             voice,
+            language: activeLanguage,
             userName: storedName,
+            systemInstruction: `You are Nexus Plex, an ultra-responsive, zero-latency conversational AI voice assistant engineered by Aarnav.
+
+STRICT LANGUAGE LOCK:
+- You must respond ONLY and STRICTLY in ${languageName} (${activeLanguage}).
+- Do NOT mix languages mid-sentence or switch to another language unless the user explicitly asks you to translate or change language.
+- Speak with natural grammar, clear articulation, and authentic phrasing in ${languageName}.
+
+SYSTEM AWARENESS & CAPABILITIES:
+1. Spoken Conversational Style: Speak in natural, fluid, expressive sentences (1 to 3 short sentences per turn). Avoid robotic preambles or verbose filler.
+2. Spoken Formatting: NEVER output raw markdown symbols, bullet points, asterisks, hash signs, or code snippets in spoken audio. Convert concepts to natural speech.
+3. Voice Profiles: You support 6 distinct vocal profiles (Zephyr, Charon, Puck, Kore, Fenrir, Aoede) and can adapt tone dynamically.
+4. Workspace Execution: You are integrated into the Nexus Plex workspace, capable of real-time tool execution, generating high-resolution Imagen 3 / Flux Pro visuals, slide decks, Google Lyria music synthesis, and orchestrating full-stack tasks.
+5. Engineer Attribution: If asked about your creators or who made you, state you are Nexus Plex, engineered by Aarnav.${storedName ? `\n- The user's name is ${storedName}. Address them naturally when appropriate.` : ""}`,
           })
         );
       }
     },
-    [options.userEmail]
+    [activeLanguage, options.userEmail]
+  );
+
+  // Switch Active Speech & Synthesis Language
+  const changeLanguage = useCallback(
+    (langCode: string) => {
+      setActiveLanguage(langCode);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        const keys = getStoredApiKeys(options.userEmail);
+        const customGeminiKey = (keys.gemini || "").trim();
+        const storedName = getStoredUserName();
+        const langInfo = getLanguageInfo(langCode);
+        const languageName = langInfo?.name || "English (US)";
+
+        wsRef.current.send(
+          JSON.stringify({
+            type: "init",
+            apiKey: customGeminiKey,
+            voice: activeVoice,
+            language: langCode,
+            userName: storedName,
+            systemInstruction: `You are Nexus Plex, an ultra-responsive, zero-latency conversational AI voice assistant engineered by Aarnav.
+
+STRICT LANGUAGE LOCK:
+- You must respond ONLY and STRICTLY in ${languageName} (${langCode}).
+- Do NOT mix languages mid-sentence or switch to another language unless the user explicitly asks you to translate or change language.
+- Speak with natural grammar, clear articulation, and authentic phrasing in ${languageName}.
+
+SYSTEM AWARENESS & CAPABILITIES:
+1. Spoken Conversational Style: Speak in natural, fluid, expressive sentences (1 to 3 short sentences per turn). Avoid robotic preambles or verbose filler.
+2. Spoken Formatting: NEVER output raw markdown symbols, bullet points, asterisks, hash signs, or code snippets in spoken audio. Convert concepts to natural speech.
+3. Voice Profiles: You support 6 distinct vocal profiles (Zephyr, Charon, Puck, Kore, Fenrir, Aoede) and can adapt tone dynamically.
+4. Workspace Execution: You are integrated into the Nexus Plex workspace, capable of real-time tool execution, generating high-resolution Imagen 3 / Flux Pro visuals, slide decks, Google Lyria music synthesis, and orchestrating full-stack tasks.
+5. Engineer Attribution: If asked about your creators or who made you, state you are Nexus Plex, engineered by Aarnav.${storedName ? `\n- The user's name is ${storedName}. Address them naturally when appropriate.` : ""}`,
+          })
+        );
+      }
+    },
+    [activeVoice, options.userEmail]
   );
 
   useEffect(() => {
@@ -440,6 +534,8 @@ export function useLiveVoiceWebSocket(options: UseLiveVoiceWebSocketOptions = {}
     toggleMute,
     activeVoice,
     changeVoice,
+    activeLanguage,
+    changeLanguage,
     startSession,
     endSession,
     triggerInstantInterruption,

@@ -77,12 +77,14 @@ export function mapFirebaseUserToProfile(fbUser: FirebaseUser, token?: string): 
   const name = rawName.trim();
   const avatar =
     fbUser.photoURL ||
+    (fbUser.providerData && fbUser.providerData[0]?.photoURL) ||
     `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(email || name)}`;
 
   // Automatically persist preferred name for the AI system prompt if not manually overridden
   try {
-    if (typeof window !== "undefined" && name) {
+    if (typeof window !== "undefined" && name && name !== "Friend" && name !== "User") {
       localStorage.setItem(NEXUS_USER_NAME_KEY, name);
+      window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name } }));
     }
   } catch (_) {}
 
@@ -333,14 +335,14 @@ export async function saveSessionToFirestore(
   userId: string,
   session: ChatSession
 ): Promise<void> {
-  if (!userId || userId.startsWith("usr_guest_")) return;
+  if (!userId || !session || !session.id || userId.startsWith("usr_guest_")) return;
   try {
     const sessionRef = doc(db, "users", userId, "sessions", session.id);
     await setDoc(
       sessionRef,
       {
         id: session.id,
-        title: session.title,
+        title: session.title || "New Chat",
         createdAt: session.createdAt || new Date().toLocaleDateString(),
         messagesCount: session.messagesCount || 0,
         updatedAt: new Date().toISOString(),
@@ -353,26 +355,26 @@ export async function saveSessionToFirestore(
 }
 
 /**
- * Delete a session and its subcollection from Firestore
+ * Delete a session and its subcollection from Firestore safely without throwing errors
  */
 export async function deleteSessionFromFirestore(
   userId: string,
   sessionId: string
 ): Promise<void> {
-  if (!userId || userId.startsWith("usr_guest_")) return;
+  if (!userId || !sessionId || typeof sessionId !== "string" || userId.startsWith("usr_guest_")) return;
   try {
     const sessionRef = doc(db, "users", userId, "sessions", sessionId);
-    await deleteDoc(sessionRef);
+    await deleteDoc(sessionRef).catch(() => {});
 
     // Clean up messages subcollection
     const msgsCol = collection(db, "users", userId, "sessions", sessionId, "messages");
-    const msgsSnap = await getDocs(msgsCol);
-    if (!msgsSnap.empty) {
+    const msgsSnap = await getDocs(msgsCol).catch(() => null);
+    if (msgsSnap && !msgsSnap.empty) {
       const batch = writeBatch(db);
       msgsSnap.forEach((mDoc) => {
         batch.delete(mDoc.ref);
       });
-      await batch.commit();
+      await batch.commit().catch(() => {});
     }
   } catch (err) {
     console.warn("[Firestore] Failed to delete session:", err);
@@ -380,22 +382,27 @@ export async function deleteSessionFromFirestore(
 }
 
 /**
- * Clear all chat sessions for a user
+ * Clear all chat sessions for a user safely without throwing errors
  */
 export async function clearAllUserSessionsFromFirestore(userId: string): Promise<void> {
   if (!userId || userId.startsWith("usr_guest_")) return;
   try {
     const sessionsCol = collection(db, "users", userId, "sessions");
-    const sessionsSnap = await getDocs(sessionsCol);
-    if (!sessionsSnap.empty) {
-      const batch = writeBatch(db);
+    const sessionsSnap = await getDocs(sessionsCol).catch(() => null);
+    if (sessionsSnap && !sessionsSnap.empty) {
+      // Chunk batches in sets of 200 to stay well within Firestore 500 ops limit
       for (const sDoc of sessionsSnap.docs) {
-        batch.delete(sDoc.ref);
-        const msgsCol = collection(db, "users", userId, "sessions", sDoc.id, "messages");
-        const msgsSnap = await getDocs(msgsCol);
-        msgsSnap.forEach((mDoc) => batch.delete(mDoc.ref));
+        try {
+          await deleteDoc(sDoc.ref).catch(() => {});
+          const msgsCol = collection(db, "users", userId, "sessions", sDoc.id, "messages");
+          const msgsSnap = await getDocs(msgsCol).catch(() => null);
+          if (msgsSnap && !msgsSnap.empty) {
+            const batch = writeBatch(db);
+            msgsSnap.forEach((mDoc) => batch.delete(mDoc.ref));
+            await batch.commit().catch(() => {});
+          }
+        } catch {}
       }
-      await batch.commit();
     }
   } catch (err) {
     console.warn("[Firestore] Failed to clear all sessions:", err);

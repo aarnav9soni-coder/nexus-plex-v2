@@ -15,12 +15,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClearHistoryModal } from "@/components/ClearHistoryModal";
+import { sanitizeSession } from "@/utils/chatStore";
 
 export interface ChatSession {
   id: string;
   title: string;
   createdAt: string;
-  messagesCount: number;
+  messagesCount?: number;
 }
 
 interface SidebarProps {
@@ -79,10 +80,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setIsVoiceListening(false);
   };
 
-  const filteredSessions = sessions.filter((session) => {
+  const safeSessions = React.useMemo(() => {
+    if (!Array.isArray(sessions)) return [];
+    return sessions
+      .filter((s) => s !== null && s !== undefined)
+      .map((s, idx) => sanitizeSession(s, idx));
+  }, [sessions]);
+
+  const filteredSessions = safeSessions.filter((session) => {
     if (!searchQuery.trim()) return true;
     const query = searchQuery.toLowerCase().trim();
-    return session.title.toLowerCase().includes(query);
+    const title = (session.title || "New Agent Chat").toLowerCase();
+    return title.includes(query);
   });
 
   return (
@@ -280,7 +289,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   {isOpen && (
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
                       {onExportSession && (
                         <button
                           type="button"
@@ -288,7 +297,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             e.stopPropagation();
                             onExportSession(session.id);
                           }}
-                          className="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg transition-colors touch-manipulation"
+                          className="min-w-[32px] min-h-[32px] p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg transition-colors touch-manipulation flex items-center justify-center"
                           title="Export & Share Transcript"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -297,10 +306,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         onClick={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
-                          onDeleteSession(session.id);
+                          if (session?.id) {
+                            onDeleteSession(String(session.id));
+                          }
                         }}
-                        className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg transition-colors touch-manipulation"
+                        className="min-w-[32px] min-h-[32px] p-1.5 text-slate-400 hover:text-rose-400 rounded-lg transition-colors touch-manipulation flex items-center justify-center"
                         title="Delete Session"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

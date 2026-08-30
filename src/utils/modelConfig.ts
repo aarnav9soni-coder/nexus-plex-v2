@@ -27,30 +27,10 @@ export const SUPPORTED_MODELS: ModelOption[] = [
     icon: Zap,
   },
   {
-    id: "gemini-3.6-flash",
-    name: "Gemini 3.6 Flash",
-    provider: "google",
-    badge: "Speed & Efficiency",
-    description: "Ultra-fast multimodal model optimized for real-time responsiveness.",
-    speed: "Ultra Fast",
-    apiModelId: "gemini-3.6-flash",
-    icon: Zap,
-  },
-  {
-    id: "gemini-3.5-flash",
-    name: "Gemini 3.5 Flash",
-    provider: "google",
-    badge: "Multimodal Balanced",
-    description: "Stable and versatile multimodal vision and text model.",
-    speed: "Fast",
-    apiModelId: "gemini-3.5-flash",
-    icon: Zap,
-  },
-  {
     id: "gemini-3.1-flash-lite",
     name: "Gemini 3.1 Flash Lite",
     provider: "google",
-    badge: "Lite Speed",
+    badge: "Lite Speed & Resilient",
     description: "Extremely fast lightweight multimodal model with minimal latency.",
     speed: "Ultra Fast",
     apiModelId: "gemini-3.1-flash-lite",
@@ -65,6 +45,16 @@ export const SUPPORTED_MODELS: ModelOption[] = [
     speed: "Deep Reasoner",
     apiModelId: "gemini-3.1-pro-preview",
     icon: Sparkles,
+  },
+  {
+    id: "gemini-flash-latest",
+    name: "Gemini Flash (Latest)",
+    provider: "google",
+    badge: "High Throughput",
+    description: "Latest official Gemini Flash alias with dynamic load balancing.",
+    speed: "Ultra Fast",
+    apiModelId: "gemini-flash-latest",
+    icon: Zap,
   },
   {
     id: "llama-3.1-8b-instant",
@@ -229,13 +219,9 @@ export function getApiModelId(modelId: string = "gemini-3.7-flash"): string {
   if (lower.includes("grok-beta")) return "x-ai/grok-beta";
   if (lower.includes("grok") || lower.includes("xai")) return "x-ai/grok-2-1212";
   if (lower.includes("3.1-pro") || lower.includes("pro-preview")) return "gemini-3.1-pro-preview";
-  if (lower.includes("2.5-pro") || lower.includes("1.5-pro")) return "gemini-3.7-flash";
-  if (lower.includes("2.5-flash") || lower.includes("1.5-flash")) return "gemini-3.6-flash";
-  if (lower.includes("3.6-flash") || lower.includes("3.6")) return "gemini-3.6-flash";
-  if (lower.includes("3.5-flash") || lower.includes("3.5")) return "gemini-3.5-flash";
   if (lower.includes("3.1-flash-lite") || lower.includes("flash-lite") || lower.includes("lite")) return "gemini-3.1-flash-lite";
   if (lower.includes("flash-latest")) return "gemini-flash-latest";
-  if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7")) return "gemini-3.7-flash";
+  if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7") || lower.includes("3.6") || lower.includes("3.5") || lower.includes("2.5") || lower.includes("1.5")) return "gemini-3.7-flash";
 
   return trimmed;
 }

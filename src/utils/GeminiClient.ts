@@ -24,7 +24,20 @@ export interface ChatMessageData {
     progress?: number;
     stage?: string;
   };
-  generatedAudio?: { prompt: string; genre?: string; bpm?: number };
+  generatedAudio?: {
+    prompt: string;
+    url?: string;
+    audioUrl?: string;
+    genre?: string;
+    bpm?: number;
+    tempo?: number;
+    mood?: string;
+    key?: string;
+    durationSeconds?: number;
+    model?: string;
+    seed?: number;
+    lyrics?: string;
+  };
   generatedSlideDeck?: SlideDeckProps;
   isStreaming?: boolean;
   isError?: boolean;

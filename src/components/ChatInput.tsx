@@ -41,13 +41,16 @@ import {
   Layers,
   Terminal,
   AudioLines,
+  Lock,
+  UserCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { MicPermissionModal } from "@/components/MicPermissionModal";
 import { SpeechLanguageModal } from "@/components/SpeechLanguageModal";
+import { CameraCaptureModal } from "@/components/CameraCaptureModal";
 import { UserProfile } from "@/components/AuthModal";
-import { getStoredUser } from "@/utils/userStore";
+import { getStoredUser, NEXUS_USER_NAME_KEY } from "@/utils/userStore";
 import {
   getExecutionMode,
   setExecutionMode,
@@ -64,6 +67,7 @@ import {
 } from "@/utils/speechLanguages";
 import { showSuccess, showError } from "@/utils/toast";
 import { analyzeFile } from "@/utils/fileAnalyzer";
+import { unlockMobileAudioContext } from "@/utils/audioUnlock";
 
 export interface AttachedFile {
   name: string;
@@ -170,6 +174,17 @@ export interface ChatInputProps {
   placeholder?: string;
 }
 
+const DYNAMIC_PLACEHOLDERS = [
+  "Try: Generate a 3D cinematic video...",
+  "Try: Compose an audio track & beats...",
+  "Try: Analyze, review, and debug code...",
+  "Try: Create an interactive presentation...",
+  "Try: /vision Futuristic cyberpunk neon city...",
+  "Try: Draft a high-impact executive brief...",
+  "Try: Check real-time weather & forecast...",
+  "Try: Deep chain-of-thought system reasoning...",
+];
+
 export const ChatInput: React.FC<ChatInputProps> = ({
   onSendMessage,
   isGenerating,
@@ -187,14 +202,34 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [executionMode, setExecModeState] = useState<ExecutionMode>(getExecutionMode);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(user || getStoredUser());
+  const [hasValidName, setHasValidName] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
+      return Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User");
+    }
+    return false;
+  });
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [highlightedSlashIndex, setHighlightedSlashIndex] = useState(0);
+  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+
+  // Dynamic rotating placeholder interval
+  useEffect(() => {
+    if (placeholder) return;
+    const interval = setInterval(() => {
+      setPlaceholderIndex((prev) => (prev + 1) % DYNAMIC_PLACEHOLDERS.length);
+    }, 3200);
+    return () => clearInterval(interval);
+  }, [placeholder]);
+
+  const activeDynamicPlaceholder = placeholder || DYNAMIC_PLACEHOLDERS[placeholderIndex];
 
   // Multilingual Speech Recognition State
   const [selectedLang, setSelectedLang] = useState<string>(getInitialSpeechLanguage);
   const [autoSubmitVoice, setAutoSubmitVoice] = useState<boolean>(getStoredAutoSubmit);
   const [isLangModalOpen, setIsLangModalOpen] = useState(false);
   const [showLangQuickPicker, setShowLangQuickPicker] = useState(false);
+  const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -257,9 +292,15 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     const handleAutoSubmitChange = (e: any) => {
       if (e.detail?.autoSubmit !== undefined) setAutoSubmitVoice(e.detail.autoSubmit);
     };
+    const handleNameSync = () => {
+      const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
+      setHasValidName(Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User"));
+    };
 
     window.addEventListener("nexus-execution-mode-change" as any, handleModeChange);
     window.addEventListener("nexus-user-auth-change" as any, handleUserChange);
+    window.addEventListener("nexus-user-auth-change" as any, handleNameSync);
+    window.addEventListener("nexus-user-name-updated" as any, handleNameSync);
     window.addEventListener("nexus-populate-prompt" as any, handlePopulatePrompt);
     window.addEventListener("nexus-speech-language-change" as any, handleLangChange);
     window.addEventListener("nexus-speech-auto-submit-change" as any, handleAutoSubmitChange);
@@ -267,6 +308,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     return () => {
       window.removeEventListener("nexus-execution-mode-change" as any, handleModeChange);
       window.removeEventListener("nexus-user-auth-change" as any, handleUserChange);
+      window.removeEventListener("nexus-user-auth-change" as any, handleNameSync);
+      window.removeEventListener("nexus-user-name-updated" as any, handleNameSync);
       window.removeEventListener("nexus-populate-prompt" as any, handlePopulatePrompt);
       window.removeEventListener("nexus-speech-language-change" as any, handleLangChange);
       window.removeEventListener("nexus-speech-auto-submit-change" as any, handleAutoSubmitChange);
@@ -709,6 +752,38 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           )}
         </AnimatePresence>
 
+        {/* Live Voice Discovery Badge */}
+        {onOpenLiveVoice && !isListening && (
+          <div className="flex items-center justify-start px-1 pt-0.5">
+            <button
+              type="button"
+              onClick={async (e) => {
+                try {
+                  await unlockMobileAudioContext();
+                } catch (_) {}
+                onOpenLiveVoice();
+              }}
+              onTouchStart={async () => {
+                try {
+                  await unlockMobileAudioContext();
+                } catch (_) {}
+              }}
+              className="group inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-cyan-500/15 via-indigo-500/15 to-purple-500/15 hover:from-cyan-500/25 hover:via-indigo-500/25 hover:to-purple-500/25 border border-cyan-500/30 hover:border-cyan-400/80 text-xs font-semibold text-cyan-300 hover:text-white shadow-lg shadow-cyan-500/10 backdrop-blur-md transition-all cursor-pointer touch-manipulation"
+              title="Launch instant real-time live voice dialogue"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400" />
+              </span>
+              <Radio className="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform animate-pulse" />
+              <span>Live Voice</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 font-mono">
+                Hands-free
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* ChatGPT & Gemini Style Floating Pill Input Container */}
         <div
           className={`relative rounded-[26px] sm:rounded-[30px] border shadow-2xl transition-all backdrop-blur-2xl p-1.5 sm:p-2 flex flex-col gap-1 ${
@@ -719,16 +794,64 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           style={{
             backgroundColor: "var(--app-panel)",
             borderColor: isListening ? "#06B6D4" : "var(--app-border)",
+            willChange: "transform",
+            transform: "translateZ(0)",
           }}
         >
-          {/* Main Input Row */}
-          <div className="relative flex items-end gap-1.5 sm:gap-2">
+          {!hasValidName ? (
+            <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs sm:text-sm min-h-[48px]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-200 truncate text-xs sm:text-sm">
+                    Prompt Input Locked
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate hidden xs:block">
+                    Please set your display name above to unlock chat & AI tools.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md transition-all cursor-pointer touch-manipulation flex items-center gap-1.5"
+                  >
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
+                      <path
+                        fill="#ffffff"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#ffffff"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#ffffff"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#ffffff"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                    <span>Sign In</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Main Input Row */
+            <div className="relative flex items-end gap-1.5 sm:gap-2">
             {/* Left Action Menu Trigger (+) */}
-            <div ref={attachMenuRef} className="relative shrink-0 self-end mb-1">
+            <div ref={attachMenuRef} className="relative shrink-0 self-end mb-0.5">
               <button
                 type="button"
                 onClick={() => setShowAttachMenu(!showAttachMenu)}
-                className="h-10 w-10 min-w-[40px] min-h-[40px] sm:h-10 sm:w-10 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all cursor-pointer touch-manipulation"
+                className="h-11 w-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all cursor-pointer touch-manipulation"
                 title="Add attachments, languages, or options"
               >
                 <Plus
@@ -738,9 +861,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 />
               </button>
 
-              {/* Expandable Action Popup Menu (ChatGPT/Gemini style) */}
+              {/* Expandable Upward Action Popup Menu (ChatGPT/Gemini style) */}
               {showAttachMenu && (
-                <div className="absolute bottom-12 left-0 w-64 bg-[#111622] border border-[#1E2638] rounded-2xl shadow-2xl p-2 z-50 flex flex-col gap-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+                <div
+                  className="absolute bottom-[calc(100%+8px)] left-0 w-64 bg-[#111622] border border-[#1E2638] rounded-2xl shadow-2xl p-2 z-50 flex flex-col gap-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 mb-2"
+                  style={{
+                    boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+                  }}
+                >
                   {/* Upload Document / Photo */}
                   <button
                     type="button"
@@ -748,23 +876,23 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       fileInputRef.current?.click();
                       setShowAttachMenu(false);
                     }}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation"
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation cursor-pointer"
                   >
                     <Paperclip className="w-4 h-4 text-[#06B6D4]" />
                     <span>Upload Document or Photo</span>
                   </button>
 
-                  {/* Camera Direct Capture (Mobile & Tablet Only) */}
+                  {/* Camera Live Capture / Vision */}
                   <button
                     type="button"
                     onClick={() => {
-                      cameraInputRef.current?.click();
+                      setIsCameraModalOpen(true);
                       setShowAttachMenu(false);
                     }}
-                    className="lg:hidden flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation"
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation cursor-pointer"
                   >
                     <Camera className="w-4 h-4 text-[#8B5CF6]" />
-                    <span>Take Live Photo (Camera)</span>
+                    <span>Take Live Photo / Webcam</span>
                   </button>
 
                   {/* Voice Recognition Languages */}
@@ -774,7 +902,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       setIsLangModalOpen(true);
                       setShowAttachMenu(false);
                     }}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation"
+                    className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs text-slate-200 hover:bg-slate-800/80 transition-colors w-full text-left touch-manipulation cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5">
                       <Languages className="w-4 h-4 text-emerald-400" />
@@ -793,7 +921,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         onOpenLiveVoice();
                         setShowAttachMenu(false);
                       }}
-                      className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-cyan-300 hover:bg-cyan-950/40 border border-cyan-500/20 transition-colors w-full text-left touch-manipulation font-medium"
+                      className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs text-cyan-300 hover:bg-cyan-950/40 border border-cyan-500/20 transition-colors w-full text-left touch-manipulation font-medium cursor-pointer"
                     >
                       <Radio className="w-4 h-4 text-[#06B6D4] animate-pulse" />
                       <span>Live Voice Call</span>
@@ -840,24 +968,24 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               )}
             </div>
 
-            {/* Direct Paperclip Button (Desktop/Tablet quick shortcut) */}
+            {/* Direct Paperclip Button (Desktop shortcut) */}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="hidden md:flex h-10 w-10 min-w-[40px] min-h-[40px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-1 shrink-0 touch-manipulation"
+              className="hidden md:flex h-11 w-11 min-w-[44px] min-h-[44px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-0.5 shrink-0 touch-manipulation cursor-pointer"
               title="Upload File or Photo"
             >
-              <Paperclip className="w-4 h-4" />
+              <Paperclip className="w-4 h-4 shrink-0" />
             </button>
 
-            {/* Direct Camera Button (Mobile and Tablet viewports only) */}
+            {/* Direct Camera Button (Desktop/Tablet shortcut, accessible via + on mobile) */}
             <button
               type="button"
-              onClick={() => cameraInputRef.current?.click()}
-              className="flex lg:hidden h-10 w-10 min-w-[40px] min-h-[40px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-1 shrink-0 touch-manipulation cursor-pointer"
-              title="Take Photo with Camera"
+              onClick={() => setIsCameraModalOpen(true)}
+              className="hidden sm:flex h-11 w-11 min-w-[44px] min-h-[44px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-0.5 shrink-0 touch-manipulation cursor-pointer"
+              title="Take Photo with Camera / Webcam"
             >
-              <Camera className="w-4 h-4" />
+              <Camera className="w-4 h-4 shrink-0" />
             </button>
 
             {/* Hidden File Input for Attachments */}
@@ -879,51 +1007,70 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               className="hidden"
             />
 
-            {/* Central Auto-expanding Textarea (ALWAYS ACTIVE for direct prompt insertion & editing) */}
-            <textarea
-              ref={textareaRef}
-              value={inputPrompt}
-              onChange={(e) => setInputPrompt(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              placeholder={
-                isListening
-                  ? `Speaking in ${currentLangInfo.name}... (Text will insert directly here)`
-                  : isTranscribing
-                  ? "Transcribing voice..."
-                  : placeholder || "Ask Nexus Plex anything..."
-              }
-              rows={1}
-              disabled={isTranscribing}
-              className="flex-1 bg-transparent text-xs sm:text-sm resize-none focus:outline-none py-2 px-1 max-h-36 scrollbar-none font-sans transition-opacity leading-relaxed"
+            {/* Prompt Input Container: flex: 1, min-width: 0, display: flex, align-items: center */}
+            <div
+              className="flex-1 min-w-0 flex items-center self-center py-0.5"
               style={{
-                color: "var(--app-text)",
+                flex: "1 1 0%",
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
               }}
-            />
+            >
+              <textarea
+                ref={textareaRef}
+                value={inputPrompt}
+                onChange={(e) => setInputPrompt(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={
+                  isListening
+                    ? `Speaking in ${currentLangInfo.name}...`
+                    : isTranscribing
+                    ? "Transcribing voice..."
+                    : activeDynamicPlaceholder
+                }
+                rows={1}
+                disabled={isTranscribing}
+                className="w-full bg-transparent text-xs sm:text-sm resize-none focus:outline-none py-2 px-1 max-h-36 scrollbar-none font-sans transition-opacity leading-[1.4] overflow-hidden placeholder:truncate placeholder:whitespace-nowrap"
+                style={{
+                  color: "var(--app-text)",
+                  width: "100%",
+                  resize: "none",
+                  overflow: "hidden",
+                  lineHeight: 1.4,
+                }}
+              />
+            </div>
 
             {/* Right Action Icons: Multilingual Selector, Voice Dictation & Send/Stop */}
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 self-end mb-1">
-              {/* Multilingual Selector Badge / Dropdown */}
-              <div ref={langPickerRef} className="relative">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 self-end mb-0.5">
+              {/* Multilingual Selector Badge / Dropdown (Visible on sm+ screens) */}
+              <div ref={langPickerRef} className="relative hidden sm:block shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowLangQuickPicker(!showLangQuickPicker)}
-                  className="h-8 px-2 sm:px-2.5 rounded-full bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/60 flex items-center gap-1 text-[11px] font-medium transition-colors touch-manipulation"
+                  className="h-11 px-2.5 sm:px-3 min-h-[44px] rounded-full bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/60 flex items-center gap-1 text-[11px] font-medium transition-colors touch-manipulation cursor-pointer shrink-0"
                   title={`Voice Language: ${currentLangInfo.name} (${currentLangInfo.code}) • 50+ Locales`}
                 >
-                  <span className="text-xs">{currentLangInfo.flag}</span>
-                  <span className="hidden sm:inline font-mono text-[10px] text-cyan-400">
+                  <span className="text-xs shrink-0">{currentLangInfo.flag}</span>
+                  <span className="font-mono text-[10px] text-cyan-400 shrink-0">
                     {currentLangInfo.code.split("-")[0].toUpperCase()}
                   </span>
-                  <ChevronDown className="w-3 h-3 text-slate-400" />
+                  <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
                 </button>
 
-                {/* Quick Popular Languages Popover */}
+                {/* Quick Popular Languages Upward Popover */}
                 {showLangQuickPicker && (
-                  <div className="absolute bottom-11 right-0 w-60 bg-[#111622] border border-[#1E2638] rounded-2xl shadow-2xl p-2 z-50 flex flex-col gap-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150">
+                  <div
+                    className="absolute bottom-[calc(100%+8px)] right-0 w-64 bg-[#111622] border border-[#1E2638] rounded-2xl shadow-2xl p-2 z-50 flex flex-col gap-1 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 mb-2"
+                    style={{
+                      boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+                    }}
+                  >
                     <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-[#1E2638] text-[11px] font-bold text-slate-300">
                       <span className="flex items-center gap-1.5">
-                        <Languages className="w-3.5 h-3.5 text-cyan-400" />
+                        <Languages className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span>Speech Language</span>
                       </span>
                       <button
@@ -932,7 +1079,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                           setShowLangQuickPicker(false);
                           setIsLangModalOpen(true);
                         }}
-                        className="text-[10px] text-cyan-400 hover:underline font-semibold"
+                        className="text-[10px] text-cyan-400 hover:underline font-semibold cursor-pointer shrink-0"
                       >
                         All 50+
                       </button>
@@ -947,14 +1094,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                             key={lang.code}
                             type="button"
                             onClick={() => handleSelectLanguage(lang.code)}
-                            className={`flex items-center justify-between w-full px-2 py-1.5 rounded-xl text-left text-xs transition-colors touch-manipulation ${
+                            className={`flex items-center justify-between w-full px-2 py-1.5 rounded-xl text-left text-xs transition-colors touch-manipulation cursor-pointer ${
                               isSelected
                                 ? "bg-cyan-500/20 text-cyan-300 font-semibold"
                                 : "text-slate-300 hover:bg-slate-800"
                             }`}
                           >
                             <span className="flex items-center gap-2 truncate">
-                              <span>{lang.flag}</span>
+                              <span className="shrink-0">{lang.flag}</span>
                               <span className="truncate">{lang.name}</span>
                             </span>
                             {isSelected && (
@@ -971,7 +1118,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         setShowLangQuickPicker(false);
                         setIsLangModalOpen(true);
                       }}
-                      className="w-full py-1.5 text-center text-[11px] font-bold text-cyan-400 hover:bg-cyan-500/10 rounded-xl transition-colors border-t border-[#1E2638] mt-1"
+                      className="w-full py-1.5 text-center text-[11px] font-bold text-cyan-400 hover:bg-cyan-500/10 rounded-xl transition-colors border-t border-[#1E2638] mt-1 cursor-pointer shrink-0"
                     >
                       Browse All 50+ Locales...
                     </button>
@@ -979,29 +1126,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 )}
               </div>
 
-              {/* Dedicated Live Voice Mode Prompt Bar Action Button */}
+              {/* Dedicated Live Voice Mode Prompt Bar Action Button (Visible on md+ screens) */}
               {onOpenLiveVoice && (
                 <button
                   type="button"
                   id="chat-input-live-voice-btn"
                   onClick={onOpenLiveVoice}
-                  className="h-10 px-2.5 sm:px-3 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-500/50 flex items-center gap-1.5 transition-all shadow-sm shadow-cyan-500/10 active:scale-95 touch-manipulation cursor-pointer group"
+                  className="hidden md:flex h-11 px-2.5 sm:px-3 min-h-[44px] rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-500/50 items-center gap-1.5 transition-all shadow-sm shadow-cyan-500/10 active:scale-95 touch-manipulation cursor-pointer group shrink-0"
                   title="Launch Live Voice Mode (Full-Duplex Interactive Audio Call)"
                 >
-                  <div className="relative flex items-center justify-center">
+                  <div className="relative flex items-center justify-center shrink-0">
                     <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute" />
-                    <AudioLines className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
+                    <AudioLines className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform shrink-0" />
                   </div>
-                  <span className="text-xs font-bold tracking-tight hidden md:inline-block">Live Voice</span>
+                  <span className="text-xs font-bold tracking-tight hidden lg:inline-block">Live Voice</span>
                 </button>
               )}
 
-              {/* Voice Dictation Button */}
+              {/* Voice Dictation Button (Min 44x44px target) */}
               <button
                 type="button"
                 onClick={toggleVoice}
                 disabled={isTranscribing}
-                className={`h-10 w-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center transition-all touch-manipulation ${
+                className={`h-11 w-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all touch-manipulation cursor-pointer shrink-0 ${
                   isListening
                     ? "bg-rose-500/20 text-rose-400 border border-rose-500/50 animate-pulse shadow-lg shadow-rose-500/20"
                     : isTranscribing
@@ -1015,13 +1162,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 }
               >
                 {isListening ? (
-                  <Square className="w-4 h-4 fill-rose-400 text-rose-400" />
+                  <Square className="w-4 h-4 fill-rose-400 text-rose-400 shrink-0" />
                 ) : (
-                  <Mic className="w-4 h-4" />
+                  <Mic className="w-4 h-4 shrink-0" />
                 )}
               </button>
 
-              {/* Send or Stop Generation Button */}
+              {/* Send or Stop Generation Button (Min 44x44px target) */}
               {isGenerating ? (
                 <Button
                   type="button"
@@ -1034,7 +1181,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     }
                     onStopGeneration?.();
                   }}
-                  className="bg-rose-600 hover:bg-rose-500 text-white rounded-full p-2 h-10 w-10 min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0 shadow-lg shadow-rose-600/30 border border-rose-400/40 animate-pulse transition-all cursor-pointer touch-manipulation"
+                  className="bg-rose-600 hover:bg-rose-500 text-white rounded-full p-2 h-11 w-11 min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 shadow-lg shadow-rose-600/30 border border-rose-400/40 animate-pulse transition-all cursor-pointer touch-manipulation"
                   title="Stop generation"
                 >
                   <Square className="w-4 h-4 fill-white shrink-0" />
@@ -1044,16 +1191,33 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   type="button"
                   onClick={handleSend}
                   disabled={!inputPrompt.trim() && attachedFiles.length === 0}
-                  className="disabled:opacity-30 text-slate-950 font-bold rounded-full p-2 h-10 w-10 min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0 shadow-md transition-all bg-[#06B6D4] hover:bg-[#0891B2] cursor-pointer touch-manipulation"
+                  className="disabled:opacity-30 text-slate-950 font-bold rounded-full p-2 h-11 w-11 min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 shadow-md transition-all bg-[#06B6D4] hover:bg-[#0891B2] cursor-pointer touch-manipulation"
                   title="Send Message"
                 >
-                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                  <ArrowUp className="w-4 h-4 stroke-[2.5] shrink-0" />
                 </Button>
               )}
             </div>
           </div>
+          )}
         </div>
       </div>
+
+      {/* Smart Camera Direct Capture Modal (Desktop Webcam + Mobile Support) */}
+      <CameraCaptureModal
+        isOpen={isCameraModalOpen}
+        onClose={() => setIsCameraModalOpen(false)}
+        onPhotoCaptured={(file) => {
+          setAttachedFiles((prev) => [
+            ...prev,
+            {
+              name: file.name,
+              type: file.type,
+              dataUrl: file.content,
+            },
+          ]);
+        }}
+      />
 
       {/* Smart Onboarding Microphone Permission Modal */}
       <MicPermissionModal

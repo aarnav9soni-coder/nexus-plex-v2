@@ -57,6 +57,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (domainError) {
         setIsUnauthorizedDomain(true);
         setIsGoogleLoading(false);
+        // Graceful instant Guest mode auto-bypass in preview mode
+        const previewUser = createStandardPreviewUser("Aarnav");
+        saveUser(previewUser);
+        showSuccess("Preview mode detected: Logged in as Guest (Aarnav)");
+        onLogin(previewUser);
+        onClose?.();
         return;
       }
 
@@ -69,6 +75,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           errMsg.includes("unauthorized domain")
         ) {
           setIsUnauthorizedDomain(true);
+          const previewUser = createStandardPreviewUser("Aarnav");
+          saveUser(previewUser);
+          showSuccess("Preview mode detected: Logged in as Guest (Aarnav)");
+          onLogin(previewUser);
+          onClose?.();
+          return;
         } else if (
           errCode === "auth/popup-closed-by-user" ||
           errCode === "auth/cancelled-popup-request" ||
@@ -94,6 +106,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         errMsg.includes("unauthorized domain")
       ) {
         setIsUnauthorizedDomain(true);
+        const previewUser = createStandardPreviewUser("Aarnav");
+        saveUser(previewUser);
+        showSuccess("Preview mode detected: Logged in as Guest (Aarnav)");
+        onLogin(previewUser);
+        onClose?.();
+        return;
       } else if (
         errCode === "auth/popup-closed-by-user" ||
         errCode === "auth/cancelled-popup-request" ||

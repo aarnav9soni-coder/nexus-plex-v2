@@ -10,6 +10,7 @@ import {
   RefreshCw,
   AlertCircle,
   X,
+  Sparkles,
 } from "lucide-react";
 import { showSuccess } from "@/utils/toast";
 import { downloadImage } from "@/utils/imageEngine";
@@ -177,6 +178,8 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
         <img
           src={currentUrl}
           alt={prompt}
+          loading="eager"
+          decoding="async"
           onLoad={() => {
             setIsLoading(false);
             setHasError(false);
@@ -185,11 +188,14 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
             setIsLoading(false);
             setHasError(true);
           }}
-          className={`w-full max-h-[480px] object-contain rounded-xl transition-all duration-300 ${
+          className={`w-full max-h-[600px] object-contain rounded-xl transition-all duration-300 shadow-lg ${
             isLoading || hasError
               ? "opacity-0 absolute inset-0 pointer-events-none"
               : "opacity-100"
           }`}
+          style={{
+            imageRendering: "auto",
+          }}
         />
 
         {/* Click to expand hover hint */}

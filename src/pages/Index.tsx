@@ -31,6 +31,14 @@ import {
   subscribeSessionMessages,
   saveMessagesToFirestore,
 } from "@/lib/firebase";
+import {
+  loadUserSessionsFromStorage,
+  saveUserSessionsToStorage,
+  deleteSessionFromStorage,
+  clearAllSessionsFromStorage,
+  createDefaultSession,
+  sanitizeChatSessions,
+} from "@/utils/chatStore";
 import { getStoredApiKeys, saveStoredApiKeys } from "@/utils/apiKeyStore";
 import { onAuthStateChanged } from "firebase/auth";
 import { LiveVoiceModal } from "@/components/LiveVoiceModal";
@@ -57,6 +65,7 @@ import { ExportModal } from "@/components/ExportModal";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NexusWorkspaceToolsModal } from "@/components/NexusWorkspaceToolsModal";
 import { FallbackApiKeyModal } from "@/components/FallbackApiKeyModal";
+import { ArtifactPanel, extractArtifactsFromMessages } from "@/components/ArtifactPanel";
 import { initGeoWeather } from "@/utils/geoWeatherService";
 import { Cpu, Sparkles, Menu, Zap, Settings, Key, Radio, LogOut, User, Plus, Compass } from "lucide-react";
 
@@ -86,6 +95,8 @@ export default function Index() {
   const [isWorkspaceToolsOpen, setIsWorkspaceToolsOpen] = useState<boolean>(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState<boolean>(false);
   const [isCapabilitiesOpen, setIsCapabilitiesOpen] = useState<boolean>(false);
+  const [isArtifactsOpen, setIsArtifactsOpen] = useState<boolean>(false);
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
   const [exportSessionId, setExportSessionId] = useState<string | null>(null);
 
   // Automatic Fallback Key Pop-up & Prompt Retry State
@@ -271,11 +282,12 @@ export default function Index() {
     if (!user || user.authProvider === "guest" || !user.id) return;
 
     const unsubSessions = subscribeUserSessions(user.id, (remoteSessions) => {
-      if (remoteSessions && remoteSessions.length > 0) {
-        setSessions(remoteSessions);
+      if (Array.isArray(remoteSessions) && remoteSessions.length > 0) {
+        const sanitized = sanitizeChatSessions(remoteSessions);
+        setSessions(sanitized);
         setActiveSessionId((curr) => {
-          if (!curr || !remoteSessions.some((s) => s.id === curr)) {
-            return remoteSessions[0]?.id || "";
+          if (!curr || !sanitized.some((s) => s.id === curr)) {
+            return sanitized[0]?.id || "";
           }
           return curr;
         });
@@ -307,42 +319,7 @@ export default function Index() {
 
   // When user changes, load partitioned sessions & messages for that account
   useEffect(() => {
-    const userKey = getUserStorageKey(user?.email);
-    const savedSessions = localStorage.getItem(`${userKey}_sessions`);
-    const savedMessagesMap = localStorage.getItem(`${userKey}_msgs`);
-
-    let initialSessions: ChatSession[] = [];
-    let initialMsgs: Record<string, ChatMessageData[]> = {};
-
-    if (savedSessions) {
-      try {
-        initialSessions = JSON.parse(savedSessions);
-      } catch {
-        initialSessions = [];
-      }
-    }
-
-    if (savedMessagesMap) {
-      try {
-        initialMsgs = JSON.parse(savedMessagesMap);
-      } catch {
-        initialMsgs = {};
-      }
-    }
-
-    if (!initialSessions || initialSessions.length === 0) {
-      const freshId = `session_${Date.now()}`;
-      initialSessions = [
-        {
-          id: freshId,
-          title: "New Agent Chat",
-          createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          messagesCount: 0,
-        },
-      ];
-      initialMsgs = { [freshId]: [] };
-    }
-
+    const { sessions: initialSessions, messagesMap: initialMsgs } = loadUserSessionsFromStorage(user?.email);
     setSessions(initialSessions);
     setMessagesMap(initialMsgs);
     setActiveSessionId(initialSessions[0]?.id || "");
@@ -350,17 +327,17 @@ export default function Index() {
 
   // Save user-partitioned sessions & messages to localStorage and Firestore
   useEffect(() => {
-    const userKey = getUserStorageKey(user?.email);
     if (sessions.length > 0) {
-      localStorage.setItem(`${userKey}_sessions`, JSON.stringify(sessions));
-      localStorage.setItem(`${userKey}_msgs`, JSON.stringify(messagesMap));
+      saveUserSessionsToStorage(user?.email, sessions, messagesMap);
+    }
 
-      // Persist sessions to Cloud Firestore if logged in
-      if (user && user.authProvider !== "guest" && user.id) {
-        sessions.forEach((s) => {
-          saveSessionToFirestore(user.id, s);
-        });
-      }
+    // Persist sessions to Cloud Firestore if logged in
+    if (user && user.authProvider !== "guest" && user.id && sessions.length > 0) {
+      sessions.forEach((s) => {
+        if (s && s.id) {
+          saveSessionToFirestore(user.id, s).catch(() => {});
+        }
+      });
     }
   }, [sessions, messagesMap, user]);
 
@@ -452,11 +429,12 @@ export default function Index() {
     // 2. Sign out from Firebase Auth
     await signOutFirebase();
 
-    // 3. Clear all workspace memory
+    // 3. Clear all workspace memory and cleanly reload fresh session
+    const { sessions: initialSessions, messagesMap: initialMsgs } = loadUserSessionsFromStorage(undefined);
     setUser(null);
-    setSessions([]);
-    setMessagesMap({});
-    setActiveSessionId("");
+    setSessions(initialSessions);
+    setMessagesMap(initialMsgs);
+    setActiveSessionId(initialSessions[0]?.id || "");
     setShowProfileMenu(false);
     setIsAuthModalOpen(false);
     showSuccess(`Signed out from ${currentEmail || "account"}. Local keys purged.`);
@@ -464,19 +442,15 @@ export default function Index() {
 
   // Create a new Chat Session
   const createNewSession = () => {
-    const newId = `session_${Date.now()}`;
-    const newSession: ChatSession = {
-      id: newId,
-      title: "New Agent Chat",
-      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      messagesCount: 0,
-    };
-
-    setSessions((prev) => [newSession, ...prev]);
-    setActiveSessionId(newId);
+    const newSession = createDefaultSession();
+    setSessions((prev) => {
+      const sanitized = sanitizeChatSessions(prev);
+      return [newSession, ...sanitized];
+    });
+    setActiveSessionId(newSession.id);
     setMessagesMap((prev) => ({
       ...prev,
-      [newId]: [],
+      [newSession.id]: [],
     }));
   };
 
@@ -489,41 +463,44 @@ export default function Index() {
     setActiveSessionId(id);
   };
 
-  // Delete single session
+  // Delete single session cleanly without throwing errors or leaving ghosts
   const handleDeleteSession = (id: string) => {
-    setSessions((prev) => prev.filter((s) => s.id !== id));
-    setMessagesMap((prev) => {
-      const copy = { ...prev };
-      delete copy[id];
-      return copy;
-    });
+    if (!id) return;
+
+    // Delete from storage & legacy keys
+    const { updatedSessions, updatedMessagesMap } = deleteSessionFromStorage(id, user?.email);
 
     if (user && user.authProvider !== "guest" && user.id) {
-      deleteSessionFromFirestore(user.id, id);
+      deleteSessionFromFirestore(user.id, id).catch(() => {});
     }
 
-    if (activeSessionId === id) {
-      const remaining = sessions.filter((s) => s.id !== id);
-      if (remaining.length > 0) {
-        setActiveSessionId(remaining[0].id);
-      } else {
-        createNewSession();
+    if (updatedSessions.length === 0) {
+      const freshSession = createDefaultSession();
+      const freshMap = { [freshSession.id]: [] };
+      saveUserSessionsToStorage(user?.email, [freshSession], freshMap);
+      setSessions([freshSession]);
+      setMessagesMap(freshMap);
+      setActiveSessionId(freshSession.id);
+    } else {
+      setSessions(updatedSessions);
+      setMessagesMap(updatedMessagesMap);
+      if (activeSessionId === id) {
+        setActiveSessionId(updatedSessions[0].id);
       }
     }
     showSuccess("Session deleted");
   };
 
-  // Clear all sessions for active account
+  // Clear all sessions for active account cleanly and atomically
   const handleClearAll = () => {
     if (user && user.authProvider !== "guest" && user.id) {
-      clearAllUserSessionsFromFirestore(user.id);
+      clearAllUserSessionsFromFirestore(user.id).catch(() => {});
     }
-    setSessions([]);
-    setMessagesMap({});
-    const userKey = getUserStorageKey(user?.email);
-    localStorage.removeItem(`${userKey}_sessions`);
-    localStorage.removeItem(`${userKey}_msgs`);
-    createNewSession();
+
+    const { initialSession, initialMessagesMap } = clearAllSessionsFromStorage(user?.email);
+    setSessions([initialSession]);
+    setMessagesMap(initialMessagesMap);
+    setActiveSessionId(initialSession.id);
     showSuccess("Chat history cleared for active account");
   };
 
@@ -900,17 +877,17 @@ export default function Index() {
 
     setMessagesMap((prev) => ({
       ...prev,
-      [activeSessionId]: [...updatedUserMsgs, aiMsg],
+      [targetSessionId]: [...updatedUserMsgs, aiMsg],
     }));
 
     // 0. Capability Inquiry Check (e.g. "Can you make images?", "What can you generate?")
     const capabilityCheck = checkCapabilityQuery(trimmedText);
     if (capabilityCheck.isCapabilityQuery) {
       setMessagesMap((prev) => {
-        const sessionMsgs = prev[activeSessionId] || [];
+        const sessionMsgs = prev[targetSessionId] || [];
         return {
           ...prev,
-          [activeSessionId]: sessionMsgs.map((m) => {
+          [targetSessionId]: sessionMsgs.map((m) => {
             if (m.id === aiMsgId) {
               return {
                 ...m,
@@ -937,10 +914,10 @@ export default function Index() {
         });
 
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
@@ -957,10 +934,10 @@ export default function Index() {
         const errorMsg = err instanceof Error ? err.message : "Image generation failed";
         showError(errorMsg);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
+            [targetSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
           };
         });
       } finally {
@@ -975,10 +952,10 @@ export default function Index() {
       try {
         const deckResult = await generatePptClient(pptPrompt);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
@@ -995,10 +972,10 @@ export default function Index() {
         const errorMsg = err instanceof Error ? err.message : "Slide deck generation failed";
         showError(errorMsg);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
+            [targetSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
           };
         });
       } finally {
@@ -1017,10 +994,10 @@ export default function Index() {
           fps: 60,
         });
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
@@ -1040,10 +1017,10 @@ export default function Index() {
         const errorMsg = err instanceof Error ? err.message : "Video generation failed";
         showError(errorMsg);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
+            [targetSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
           };
         });
       } finally {
@@ -1065,19 +1042,27 @@ export default function Index() {
         });
 
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => {
+            [targetSessionId]: sessionMsgs.map((m) => {
               if (m.id === aiMsgId) {
                 return {
                   ...m,
                   text: `Synthesized unique audio track: **"${musicPrompt}"**`,
                   generatedAudio: {
                     url: audioResult.url,
+                    audioUrl: audioResult.audioUrl || audioResult.url,
                     prompt: musicPrompt,
-                    genre: `${parsedGenre.toUpperCase()} • ${parsedVocals} • Nexus Music Engine`,
-                    bpm: audioResult.bpm,
+                    genre: audioResult.genre || `${parsedGenre.toUpperCase()} • ${parsedVocals}`,
+                    bpm: audioResult.bpm || parsedBpm,
+                    tempo: audioResult.bpm || parsedBpm,
+                    mood: audioResult.mood || "Energetic & Atmospheric",
+                    key: audioResult.key || "A Minor",
+                    durationSeconds: audioResult.durationSeconds || 30,
+                    model: audioResult.model || "Nexus Neural Music Engine",
+                    seed: audioResult.seed || dynamicSeed,
+                    lyrics: audioResult.lyrics,
                   },
                   isStreaming: false,
                 };
@@ -1090,10 +1075,10 @@ export default function Index() {
         const errorMsg = err instanceof Error ? err.message : "Audio generation failed";
         showError(errorMsg);
         setMessagesMap((prev) => {
-          const sessionMsgs = prev[activeSessionId] || [];
+          const sessionMsgs = prev[targetSessionId] || [];
           return {
             ...prev,
-            [activeSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
+            [targetSessionId]: sessionMsgs.map((m) => (m.id === aiMsgId ? { ...m, isStreaming: false, text: `⚠️ Error: ${errorMsg}` } : m)),
           };
         });
       } finally {
@@ -1326,14 +1311,6 @@ export default function Index() {
         pendingPromptText={pendingAuthPrompt?.text || ""}
       />
 
-      {/* Gemini Live Voice Mode Modal */}
-      <LiveVoiceModal
-        isOpen={isLiveVoiceOpen}
-        onClose={() => setIsLiveVoiceOpen(false)}
-        selectedModel={selectedModel}
-        userEmail={user?.email}
-      />
-
       {/* Interactive Capabilities Explorer Modal */}
       <CapabilitiesModal
         isOpen={isCapabilitiesOpen}
@@ -1362,7 +1339,7 @@ export default function Index() {
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col h-full min-w-0 transition-colors" style={{ backgroundColor: "var(--app-bg)" }}>
+      <div className="flex-1 flex flex-col h-full h-[100dvh] justify-between min-w-0 overflow-hidden transition-colors" style={{ backgroundColor: "var(--app-bg)" }}>
         {/* Top Header Bar */}
         <Header
           brandName={BRAND_NAME}
@@ -1380,7 +1357,7 @@ export default function Index() {
           onSelectModel={setSelectedModel}
         />
 
-        {/* Center Canvas Streaming Chat Area */}
+        {/* Center Canvas Streaming Chat Area & Claude-Style Dual-Canvas Artifact Split View */}
         <AnimatePresence mode="wait">
           <motion.div
             key={activeSessionId}
@@ -1388,41 +1365,91 @@ export default function Index() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.99 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
-            className="flex-1 flex flex-col min-h-0 min-w-0"
+            className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative"
           >
-            <ErrorBoundary
-              fallbackTitle="Conversation View Recovered"
-              fallbackMessage="An unexpected display issue was safely contained to preserve your conversation and avoid a black screen."
-              onReset={() => {
-                // Restore state gracefully
-                setIsGenerating(false);
-              }}
-            >
-              <ChatArea
-                messages={currentMessages}
-                isGenerating={isGenerating}
-                onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
-                onSelectModel={setSelectedModel}
-                brandName={BRAND_NAME}
-                sessionTitle={sessions.find((s) => s.id === activeSessionId)?.title || "Active Workspace Chat"}
-                selectedModel={selectedModel}
-                userEmail={user?.email}
-                userName={user?.name || ""}
-                onRegenerateMessage={handleRegenerateMessage}
-                onDeleteMessage={handleDeleteSingleMessage}
-                onClearChat={() => {
-                  if (confirm("Are you sure you want to clear the active conversation thread?")) {
-                    setMessagesMap((prev) => ({
-                      ...prev,
-                      [activeSessionId]: [],
-                    }));
-                    showSuccess("Conversation thread cleared");
-                  }
+            <div className="flex-1 flex flex-col min-h-0 min-w-0">
+              <ErrorBoundary
+                fallbackTitle="Conversation View Recovered"
+                fallbackMessage="An unexpected display issue was safely contained to preserve your conversation and avoid a black screen."
+                onReset={() => {
+                  // Restore state gracefully
+                  setIsGenerating(false);
                 }}
-              />
-            </ErrorBoundary>
+              >
+                <ChatArea
+                  messages={currentMessages}
+                  isGenerating={isGenerating}
+                  onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
+                  onSelectModel={setSelectedModel}
+                  brandName={BRAND_NAME}
+                  sessionTitle={sessions.find((s) => s.id === activeSessionId)?.title || "Active Workspace Chat"}
+                  selectedModel={selectedModel}
+                  userEmail={user?.email}
+                  userName={user?.name || ""}
+                  onOpenAuth={() => setIsAuthModalOpen(true)}
+                  onUpdateUserName={(newName) => {
+                    localStorage.setItem(NEXUS_USER_NAME_KEY, newName);
+                    if (user) {
+                      const updated = { ...user, name: newName };
+                      setUser(updated);
+                      saveUser(updated);
+                      if (updated.authProvider !== "guest" && updated.id) {
+                        saveUserProfileToFirestore(updated).catch(() => {});
+                      }
+                    }
+                  }}
+                  onRegenerateMessage={handleRegenerateMessage}
+                  onDeleteMessage={handleDeleteSingleMessage}
+                  onToggleArtifacts={() => setIsArtifactsOpen(!isArtifactsOpen)}
+                  isArtifactsOpen={isArtifactsOpen}
+                  artifactCount={extractArtifactsFromMessages(currentMessages).length}
+                  onClearChat={() => {
+                    if (confirm("Are you sure you want to clear the active conversation thread?")) {
+                      setMessagesMap((prev) => ({
+                        ...prev,
+                        [activeSessionId]: [],
+                      }));
+                      showSuccess("Conversation thread cleared");
+                    }
+                  }}
+                />
+              </ErrorBoundary>
+            </div>
+
+            {/* Desktop Claude-Style Side-by-Side Artifact Canvas */}
+            {isArtifactsOpen && (
+              <div
+                className="hidden lg:block w-[440px] xl:w-[520px] 2xl:w-[600px] shrink-0 h-full border-l animate-in slide-in-from-right duration-200"
+                style={{ borderColor: "var(--app-border)" }}
+              >
+                <ArtifactPanel
+                  messages={currentMessages}
+                  isOpen={isArtifactsOpen}
+                  onClose={() => setIsArtifactsOpen(false)}
+                  activeArtifactId={activeArtifactId}
+                  onSelectArtifact={setActiveArtifactId}
+                  onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
+                />
+              </div>
+            )}
           </motion.div>
         </AnimatePresence>
+
+        {/* Mobile / Tablet Full-Screen Artifact Canvas Overlay */}
+        {isArtifactsOpen && (
+          <div className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex flex-col animate-in fade-in duration-150">
+            <div className="flex-1 h-full overflow-hidden">
+              <ArtifactPanel
+                messages={currentMessages}
+                isOpen={isArtifactsOpen}
+                onClose={() => setIsArtifactsOpen(false)}
+                activeArtifactId={activeArtifactId}
+                onSelectArtifact={setActiveArtifactId}
+                onSendPreset={(presetPrompt) => handleSendMessage(presetPrompt)}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Bottom Input Dock */}
         <div className="sticky bottom-0 z-20 shrink-0 bg-gradient-to-t from-[var(--app-bg)] via-[var(--app-bg)]/80 to-transparent backdrop-blur-md pt-1">

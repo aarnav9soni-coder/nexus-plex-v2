@@ -73,9 +73,10 @@ export function constructAiVideoUrl(
   options: VideoGenOptions = {}
 ): string {
   const cleanPrompt = (prompt || "Cinematic motion visual").trim();
+  const enhanced = buildEnhancedVideoPrompt(cleanPrompt);
   const { width, height } = getDimensionsForAspectRatio(options.aspectRatio || "16:9");
   const modelName = options.model || "video";
-  const encodedPrompt = encodeURIComponent(cleanPrompt);
+  const encodedPrompt = encodeURIComponent(enhanced);
 
   return `https://image.pollinations.ai/prompt/${encodedPrompt}?model=${modelName}&seed=${seed}&width=${width}&height=${height}&nologo=true`;
 }
@@ -88,12 +89,16 @@ export function resolvePromptVideoUrl(prompt: string, seed: number, aspectRatio:
 }
 
 /**
- * Generates an enhanced prompt preserving the user's exact semantic intent
+ * Generates an enhanced prompt preserving the user's exact semantic intent with cinematic boosters
  */
 export function buildEnhancedVideoPrompt(prompt: string): string {
   const clean = (prompt || "").trim();
-  if (!clean) return "Cinematic visual motion sequence";
-  return clean;
+  if (!clean) return "Cinematic sweeping visual motion sequence, 4k 60fps photorealistic";
+  
+  if (/\b(4k|60fps|cinematic|photorealistic|motion|camera|sweeping)\b/i.test(clean)) {
+    return clean;
+  }
+  return `${clean}, cinematic camera motion, smooth 60fps dynamics, ultra-high definition visual sequence, photorealistic`;
 }
 
 /**

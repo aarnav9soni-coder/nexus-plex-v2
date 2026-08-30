@@ -2,8 +2,6 @@ import React, { useEffect, useCallback } from "react";
 import {
   Mic,
   MicOff,
-  Volume2,
-  VolumeX,
   X,
   Radio,
   Loader2,
@@ -17,7 +15,7 @@ import {
 } from "lucide-react";
 import { useLiveVoiceWebSocket } from "@/hooks/useLiveVoiceWebSocket";
 import { FluidAudioCanvas } from "@/components/nexus/FluidAudioCanvas";
-import { VoiceSelector } from "@/components/VoiceSelector";
+import { unlockMobileAudioContext } from "@/utils/audioUnlock";
 
 export interface VoiceModeProps {
   isOpen?: boolean;
@@ -35,8 +33,6 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
     voiceState,
     isMuted,
     toggleMute,
-    activeVoice,
-    changeVoice,
     startSession,
     endSession,
     triggerInstantInterruption,
@@ -46,7 +42,6 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
     userTranscript,
     aiTranscript,
     errorMessage,
-    isConnected,
   } = useLiveVoiceWebSocket({
     selectedVoice: "Zephyr",
     userEmail,
@@ -55,7 +50,9 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
   // Automatically start full-duplex WebSocket session when opened
   useEffect(() => {
     if (isOpen) {
-      startSession();
+      unlockMobileAudioContext()
+        .then(() => startSession())
+        .catch(() => startSession());
     } else {
       endSession();
     }
@@ -163,7 +160,22 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
         </div>
 
         {/* Top Right Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Voice Command Control Badge */}
+          <div
+            id="live-voice-command-badge"
+            className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-medium shadow-md backdrop-blur-md"
+            title="Voice Command Control: Say 'Switch to a British accent' or 'Speak in French' anytime to dynamically change accents or language."
+          >
+            <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+            <span className="hidden md:inline text-[11px] font-semibold text-cyan-200">
+              Voice-Controlled Accent & Language
+            </span>
+            <span className="md:hidden text-[11px] font-semibold text-cyan-200">
+              Voice Command
+            </span>
+          </div>
+
           {/* Status Badge */}
           <div
             id="live-voice-status-pill"
@@ -182,7 +194,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
             id="btn-close-live-voice"
             type="button"
             onClick={handleClose}
-            className="p-2.5 rounded-2xl bg-slate-900/80 border border-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-colors shadow-lg touch-manipulation"
+            className="p-2.5 rounded-2xl bg-slate-900/80 border border-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-colors shadow-lg touch-manipulation cursor-pointer"
             title="End Session"
           >
             <X className="w-5 h-5" />
@@ -226,16 +238,24 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
 
           {/* Center Interruption Prompt if Model Speaking */}
           {voiceState === "speaking" && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/80 border border-purple-500/30 text-purple-200 text-[11px] font-medium backdrop-blur-md pointer-events-none animate-in fade-in flex items-center gap-1.5 shadow-xl">
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-slate-950/80 border border-purple-500/30 text-purple-200 text-[11px] font-medium backdrop-blur-md pointer-events-none animate-in fade-in flex items-center gap-1.5 shadow-xl">
               <Square className="w-2.5 h-2.5 fill-purple-400 text-purple-400" />
               <span>Tap or speak to interrupt</span>
             </div>
           )}
         </div>
+
+        {/* Voice Command Guidance Hint */}
+        <div className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-slate-400 bg-slate-900/60 border border-slate-800/80 rounded-full px-4 py-1.5 max-w-lg mx-auto backdrop-blur-md shadow-sm">
+          <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0 animate-pulse" />
+          <span className="truncate">
+            Say <span className="text-cyan-300 font-medium">"Switch to a British accent"</span>, <span className="text-purple-300 font-medium">"Speak in French"</span>, or any accent/language!
+          </span>
+        </div>
       </div>
 
       {/* Real-time Subtitles / Live Transcript Pill */}
-      <div className="relative z-10 max-w-xl mx-auto w-full px-4 mb-4">
+      <div className="relative z-10 max-w-xl mx-auto w-full px-4 mb-3">
         {errorMessage && (
           <div
             id="live-voice-error-banner"
@@ -271,26 +291,17 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
         )}
       </div>
 
-      {/* Bottom Floating Control Bar (Minimalist ChatGPT/Gemini Live Floating Toolbar) */}
+      {/* Bottom Floating Control Bar */}
       <div
         id="live-voice-control-toolbar"
-        className="relative z-10 flex items-center justify-between gap-3 max-w-md mx-auto w-full p-2 rounded-3xl bg-slate-900/85 backdrop-blur-2xl border border-slate-800/90 shadow-2xl"
+        className="relative z-10 flex items-center justify-between gap-3 max-w-md mx-auto w-full p-2.5 rounded-3xl bg-slate-900/85 backdrop-blur-2xl border border-slate-800/90 shadow-2xl"
       >
-        {/* Voice Persona Selector */}
-        <div className="shrink-0">
-          <VoiceSelector
-            value={activeVoice as any}
-            onChange={(persona) => changeVoice(persona)}
-            disabled={voiceState === "connecting"}
-          />
-        </div>
-
         {/* Microphone Mute / Unmute Toggle */}
         <button
           id="btn-toggle-mic-mute"
           type="button"
           onClick={toggleMute}
-          className={`min-w-[44px] min-h-[44px] p-3 rounded-2xl transition-all flex items-center justify-center touch-manipulation ${
+          className={`min-w-[48px] min-h-[48px] p-3 rounded-2xl transition-all flex items-center justify-center touch-manipulation cursor-pointer ${
             isMuted
               ? "bg-rose-500/20 text-rose-400 border border-rose-500/40 shadow-lg shadow-rose-500/10"
               : "bg-slate-800/80 border border-slate-700/80 text-slate-200 hover:bg-slate-700/80 hover:text-white"
@@ -300,13 +311,13 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
           {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5 text-cyan-400" />}
         </button>
 
-        {/* Instant Interruption Button */}
+        {/* Instant Interruption / Live Status Center Button */}
         {voiceState === "speaking" ? (
           <button
             id="btn-instant-interrupt"
             type="button"
             onClick={triggerInstantInterruption}
-            className="min-h-[44px] flex-1 bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 font-semibold px-4 py-2.5 rounded-2xl text-xs flex items-center justify-center gap-2 transition-all active:scale-95 touch-manipulation shadow-lg shadow-purple-500/10"
+            className="min-h-[48px] flex-1 bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 font-semibold px-4 py-2.5 rounded-2xl text-xs flex items-center justify-center gap-2 transition-all active:scale-95 touch-manipulation shadow-lg shadow-purple-500/10 cursor-pointer"
             title="Interrupt AI and speak"
           >
             <Square className="w-3.5 h-3.5 fill-purple-400 text-purple-400" />
@@ -317,14 +328,14 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
             {voiceState === "listening" && !isMuted ? (
               <span className="flex items-center gap-1.5 text-cyan-400">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                Mic Active
+                Mic Active • Ask to switch accent anytime
               </span>
             ) : isMuted ? (
               <span className="text-rose-400">Mic Muted</span>
             ) : voiceState === "thinking" ? (
               <span className="text-amber-400">Processing...</span>
             ) : (
-              <span>Duplex Ready</span>
+              <span>Voice-Controlled Ready</span>
             )}
           </div>
         )}
@@ -334,7 +345,7 @@ export const VoiceMode: React.FC<VoiceModeProps> = ({
           id="btn-end-live-call"
           type="button"
           onClick={handleClose}
-          className="min-w-[44px] min-h-[44px] p-3 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 hover:text-rose-200 transition-colors shadow-lg flex items-center justify-center shrink-0 touch-manipulation"
+          className="min-w-[48px] min-h-[48px] p-3 rounded-2xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 hover:text-rose-200 transition-colors shadow-lg flex items-center justify-center shrink-0 touch-manipulation cursor-pointer"
           title="End Live Voice Call"
         >
           <PhoneOff className="w-5 h-5" />

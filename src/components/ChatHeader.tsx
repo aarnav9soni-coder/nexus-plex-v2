@@ -18,6 +18,9 @@ import {
   FileCode,
   Printer,
   ChevronDown,
+  Layers,
+  Layout,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatMessageData } from "@/utils/GeminiClient";
@@ -29,6 +32,9 @@ interface ChatHeaderProps {
   selectedModel?: string;
   userEmail?: string;
   onClearChat?: () => void;
+  onToggleArtifacts?: () => void;
+  isArtifactsOpen?: boolean;
+  artifactCount?: number;
   className?: string;
 }
 
@@ -38,6 +44,9 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   selectedModel = "gemini-3.7-flash",
   userEmail,
   onClearChat,
+  onToggleArtifacts,
+  isArtifactsOpen = false,
+  artifactCount = 0,
   className = "",
 }) => {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -49,7 +58,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   return (
     <>
       <div
-        className={`flex items-center justify-between px-4 py-2.5 border-b shadow-sm transition-colors ${className}`}
+        className={`flex items-center justify-between px-3 sm:px-4 py-2 sm:py-2.5 border-b shadow-sm transition-colors ${className}`}
         style={{
           backgroundColor: "var(--app-panel)",
           borderColor: "var(--app-border)",
@@ -57,7 +66,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         }}
       >
         {/* Session Title & Isolated User Badge */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <div className="w-2.5 h-2.5 rounded-full bg-[#06B6D4] animate-pulse shrink-0" />
           <h2
             className="text-xs sm:text-sm font-extrabold truncate"
@@ -79,14 +88,36 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           </span>
         </div>
 
-        {/* Action Bar Controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Action Bar Controls (Claude-style Artifact Canvas + Export + Clear) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Artifact Canvas Toggle Button (Side-by-side preview) */}
+          {onToggleArtifacts && (
+            <button
+              type="button"
+              onClick={onToggleArtifacts}
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 h-8 rounded-xl text-xs font-bold transition-all border shadow-sm ${
+                isArtifactsOpen
+                  ? "bg-indigo-600/20 text-indigo-300 border-indigo-500/50 shadow-indigo-500/10"
+                  : "bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700/60"
+              }`}
+              title="Toggle Side-by-Side Artifact Canvas (Code, Slides, Video, Audio)"
+            >
+              <Layout className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="hidden sm:inline">Canvas</span>
+              {artifactCount > 0 && (
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                  {artifactCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Main Export & Share Modal Button */}
           <Button
             type="button"
             onClick={() => setIsExportModalOpen(true)}
             disabled={messages.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 h-8 rounded-xl text-xs font-bold transition-all border disabled:opacity-40 shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 h-8 rounded-xl text-xs font-bold transition-all border disabled:opacity-40 shadow-sm"
             style={{
               backgroundColor: "var(--app-accent-bg)",
               borderColor: "var(--app-accent-border)",
@@ -95,7 +126,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             title="Export, Print, or Transfer conversation without OAuth"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Chat</span>
+            <span className="hidden sm:inline">Export</span>
           </Button>
 
           {/* Clear Chat Button */}

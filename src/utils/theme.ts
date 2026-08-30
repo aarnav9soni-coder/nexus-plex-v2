@@ -1,4 +1,4 @@
-export type ThemeId = "dark" | "light" | "neon" | "sunset" | "emerald" | "ocean";
+export type ThemeId = "dark" | "light" | "neon";
 
 export interface ThemeOption {
   id: ThemeId;
@@ -16,8 +16,8 @@ export interface ThemeOption {
 export const THEMES: ThemeOption[] = [
   {
     id: "dark",
-    name: "Cyber Midnight",
-    description: "Classic dark workspace with cyan accents",
+    name: "Dark Mode",
+    description: "Deep dark workspace with high-contrast cyan & slate accents",
     iconName: "Moon",
     preview: {
       bg: "#080B11",
@@ -28,8 +28,8 @@ export const THEMES: ThemeOption[] = [
   },
   {
     id: "light",
-    name: "Clean Studio",
-    description: "Crisp, bright light mode with sky blue details",
+    name: "White Mode",
+    description: "Crisp, ultra-clean bright white workspace with high-contrast clarity",
     iconName: "Sun",
     preview: {
       bg: "#F8FAFC",
@@ -41,49 +41,13 @@ export const THEMES: ThemeOption[] = [
   {
     id: "neon",
     name: "Neon Cyberpunk",
-    description: "Vibrant synthwave violet with electric pink highlights",
+    description: "Futuristic high-contrast cyan and electric magenta synthwave theme",
     iconName: "Sparkles",
     preview: {
       bg: "#05050A",
       panel: "#0E091A",
       accent: "#EC4899",
       text: "#F8FAFC",
-    },
-  },
-  {
-    id: "sunset",
-    name: "Sunset Amber",
-    description: "Warm, rich espresso canvas with gold amber tones",
-    iconName: "Flame",
-    preview: {
-      bg: "#0C0A09",
-      panel: "#1C1917",
-      accent: "#F59E0B",
-      text: "#FAFAF9",
-    },
-  },
-  {
-    id: "emerald",
-    name: "Matrix Emerald",
-    description: "Deep forest matrix terminal with mint emerald highlights",
-    iconName: "Terminal",
-    preview: {
-      bg: "#02120A",
-      panel: "#062315",
-      accent: "#10B981",
-      text: "#ECFDF5",
-    },
-  },
-  {
-    id: "ocean",
-    name: "Sapphire Ocean",
-    description: "Deep abyss navy background with royal blue glow",
-    iconName: "Compass",
-    preview: {
-      bg: "#030712",
-      panel: "#0B1528",
-      accent: "#3B82F6",
-      text: "#F0F9FF",
     },
   },
 ];

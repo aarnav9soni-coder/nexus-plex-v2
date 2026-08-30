@@ -186,7 +186,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({
                 borderColor: "var(--app-accent-border)",
               }}
             >
-              6 Modes
+              3 Modes
             </span>
           </div>
 

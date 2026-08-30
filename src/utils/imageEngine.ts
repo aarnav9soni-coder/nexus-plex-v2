@@ -1,12 +1,17 @@
 /**
  * Image Generation Engine - Nexus Plex
- * Pure prompt-driven high-fidelity image generator.
- * Directly translates user natural language into visual outputs.
+ * High-Quality Imagen 3 / Gemini & Flux Pro Pipeline
+ * Directly translates user natural language into photorealistic visual outputs.
  */
+
+import { getStoredUser } from "./userStore";
 
 export interface ImageOptions {
   aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4" | string;
   seed?: number;
+  style?: string;
+  mood?: string;
+  customApiKey?: string;
 }
 
 export interface ImageGenerationResult {
@@ -18,7 +23,22 @@ export interface ImageGenerationResult {
 }
 
 /**
- * Generates an image directly from the user's prompt
+ * Automatically expands user prompt with lighting, detail, and quality boosters
+ */
+export function buildEnhancedPrompt(prompt: string, style?: string, mood?: string): string {
+  const cleanPrompt = (prompt || "").trim();
+  if (!cleanPrompt) return "photorealistic, hyper-detailed, 8k resolution, cinematic lighting, ultra-sharp focus, highly detailed texture, masterpiece";
+
+  const styleModifier = style && style !== "Default" ? `, ${style} style` : "";
+  const moodModifier = mood && mood !== "Default" ? `, ${mood} lighting and mood` : "";
+
+  const qualityBoosters = "photorealistic, hyper-detailed, 8k resolution, cinematic lighting, ultra-sharp focus, highly detailed texture, masterpiece, 35mm lens, pristine quality";
+
+  return `${cleanPrompt}${styleModifier}${moodModifier}, ${qualityBoosters}`;
+}
+
+/**
+ * Generates a high-resolution image with automatic prompt expansion and 100% free-tier failover
  */
 export async function generateImage(
   userPrompt: string,
@@ -26,8 +46,9 @@ export async function generateImage(
 ): Promise<ImageGenerationResult> {
   const rawPrompt = (userPrompt || "").trim();
   const ratio = options.aspectRatio || "1:1";
+  const enhancedPrompt = buildEnhancedPrompt(rawPrompt, options.style, options.mood);
 
-  // Map aspect ratio to standard HD resolution
+  // Map aspect ratio to standard high-resolution output
   let width = 1024;
   let height = 1024;
 
@@ -45,7 +66,15 @@ export async function generateImage(
     height = 1152;
   }
 
-  // 1. Primary Engine: Backend API route with Google Imagen 3 / Gemini
+  // Resolve client-side or BYOK Gemini key
+  const storedUser = getStoredUser();
+  const clientKey =
+    options.customApiKey ||
+    storedUser?.geminiApiKey ||
+    storedUser?.apiKeys?.gemini ||
+    (typeof window !== "undefined" ? localStorage.getItem("gemini_api_key") || localStorage.getItem("nexus_byok_key") : null);
+
+  // 1. Primary Engine: Backend API route with Google Imagen 3 / Gemini SDK
   try {
     const res = await fetch("/api/generate-image", {
       method: "POST",
@@ -53,6 +82,9 @@ export async function generateImage(
       body: JSON.stringify({
         prompt: rawPrompt,
         aspectRatio: ratio,
+        style: options.style,
+        mood: options.mood,
+        customApiKey: clientKey || undefined,
       }),
     });
 
@@ -62,26 +94,27 @@ export async function generateImage(
         return {
           url: data.url,
           prompt: rawPrompt,
-          enhancedPrompt: data.enhancedPrompt || rawPrompt,
-          model: data.model || "Google Imagen 3",
+          enhancedPrompt: data.enhancedPrompt || enhancedPrompt,
+          model: data.model || "Google Imagen 3 (HD)",
           aspectRatio: ratio,
         };
       }
     }
   } catch (err) {
-    console.warn("[ImageEngine] Backend route fallback:", err);
+    console.warn("[ImageEngine] Primary Imagen route fallback to Flux Pro:", err);
   }
 
-  // 2. High-Definition Flux Diffusion with dynamic seed
+  // 2. High-Fidelity Photorealistic Flux Pro Diffusion with dynamic seed & quality boosters
   const seed = options.seed ?? Math.floor(Math.random() * 10000000);
-  const encodedPrompt = encodeURIComponent(rawPrompt);
-  const fluxUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true`;
+  const encodedPrompt = encodeURIComponent(enhancedPrompt);
+  const negativePrompt = encodeURIComponent("watermark, signature, text, logo, blurry, low-res, deformed, bad anatomy, artifacts");
+  const fluxUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true&negative=${negativePrompt}`;
 
   return {
     url: fluxUrl,
     prompt: rawPrompt,
-    enhancedPrompt: rawPrompt,
-    model: "Flux HD Diffusion",
+    enhancedPrompt,
+    model: "Flux Pro HD (Diffusion Engine)",
     aspectRatio: ratio,
   };
 }

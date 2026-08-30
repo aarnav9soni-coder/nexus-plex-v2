@@ -60,14 +60,14 @@ export const AI_PROVIDERS: ProviderMeta[] = [
     id: "gemini",
     name: "Google Gemini",
     brand: "Google AI Studio",
-    description: "Gemini 3.7 Flash, 3.5 Flash, 3.1 Pro & Multimodal Reasoning.",
+    description: "Gemini 3.7 Flash, 3.1 Flash Lite, 3.1 Pro & Multimodal Reasoning.",
     docUrl: "https://aistudio.google.com/app/apikey",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
     placeholder: "AIzaSy...",
     keyFormat: "Starts with 'AIzaSy' (39 characters)",
     accent: "text-cyan-400 border-cyan-500/30",
     badgeBg: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-    models: ["gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite"],
+    models: ["gemini-3.7-flash", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.1-pro-preview"],
   },
   {
     id: "openai",
@@ -141,6 +141,10 @@ export function getStorageKey(userEmail?: string): string {
     return `workspace_user_${userEmail.trim().toLowerCase()}`;
   }
   return DEFAULT_STORAGE_KEY;
+}
+
+export function getUserStorageKey(userEmail?: string): string {
+  return getStorageKey(userEmail);
 }
 
 export function getStoredApiKeys(userEmail?: string): ApiKeys {

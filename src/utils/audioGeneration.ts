@@ -1,9 +1,15 @@
 export interface AudioGenerationResult {
   url: string;
+  audioUrl?: string;
   prompt: string;
   model: string;
   bpm: number;
+  genre?: string;
   mood: string;
+  key?: string;
+  durationSeconds?: number;
+  seed?: number;
+  lyrics?: string;
 }
 
 export function hashPrompt(prompt: string): number {
@@ -15,27 +21,38 @@ export function hashPrompt(prompt: string): number {
   return Math.abs(hash);
 }
 
-// Scale interval frequencies in Hz (across 2 octaves)
+// Scale interval frequencies in Hz (across multiple octaves)
 export const SCALE_FREQUENCIES: Record<string, number[]> = {
-  synthwave: [110.00, 130.81, 146.83, 164.81, 196.00, 220.00, 261.63, 293.66, 329.63, 392.00], // A Minor / Synthwave
-  lofi: [130.81, 146.83, 164.81, 174.61, 196.00, 220.00, 246.94, 261.63, 293.66], // C Major 7th / Lofi
-  cyberpunk: [98.00, 103.83, 116.54, 130.81, 146.83, 155.56, 174.61, 196.00], // Dark Phrygian
-  ambient: [130.81, 164.81, 196.00, 246.94, 261.63, 329.63, 392.00], // Ambient Pentatonic
-  upbeat: [146.83, 164.81, 185.00, 196.00, 220.00, 246.94, 293.66], // D Major / Upbeat
+  synthwave: [110.00, 130.81, 146.83, 164.81, 196.00, 220.00, 261.63, 293.66, 329.63, 392.00, 440.00], // A Minor
+  lofi: [130.81, 146.83, 164.81, 174.61, 196.00, 220.00, 246.94, 261.63, 293.66, 329.63], // C Major 7th
+  cyberpunk: [82.41, 87.31, 98.00, 110.00, 123.47, 130.81, 146.83, 164.81, 174.61, 196.00], // E Dark Phrygian
+  ambient: [174.61, 196.00, 220.00, 261.63, 293.66, 349.23, 392.00, 440.00, 523.25], // F Pentatonic
+  cinematic: [146.83, 164.81, 174.61, 196.00, 220.00, 233.08, 277.18, 293.66, 349.23, 392.00], // D Dorian
+  edm: [185.00, 207.65, 220.00, 246.94, 277.18, 293.66, 329.63, 369.99, 440.00], // F# Minor
+  rock: [164.81, 185.00, 196.00, 220.00, 246.94, 261.63, 293.66, 329.63, 392.00], // E Minor Rock
+  jazz: [174.61, 207.65, 233.08, 246.94, 261.63, 311.13, 349.23, 415.30], // F Blues
+  "8bit": [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25], // C Major Chiptune
+  upbeat: [146.83, 164.81, 185.00, 196.00, 220.00, 246.94, 293.66, 329.63], // D Major
 };
 
 export interface AudioSynthParams {
   seed: number;
   bpm: number;
+  genre: string;
   mood: string;
+  keyName: string;
   notes: number[];
   chords: number[][];
+  drumStyle: string;
 }
 
 export interface AudioOptions {
   seed?: number;
   genre?: string;
   tempo?: number;
+  mood?: string;
+  duration?: number;
+  vocalStyle?: string;
 }
 
 export function deriveSynthParamsFromPrompt(prompt: string, options?: AudioOptions): AudioSynthParams {
@@ -45,30 +62,83 @@ export function deriveSynthParamsFromPrompt(prompt: string, options?: AudioOptio
   // Extract or derive BPM
   let bpm = options?.tempo || 120;
   if (!options?.tempo) {
-    const matchBpm = lower.match(/(\d+)\s*bpm/);
+    const matchBpm = lower.match(/(\d{2,3})\s*(?:bpm|tempo)/i);
     if (matchBpm) {
-      bpm = parseInt(matchBpm[1]);
+      bpm = Math.max(60, Math.min(180, parseInt(matchBpm[1], 10)));
     } else {
-      bpm = 85 + (dynamicSeed % 60); // 85 to 145 BPM
+      if (lower.includes("lofi") || lower.includes("chill") || lower.includes("relax")) bpm = 80 + (dynamicSeed % 8);
+      else if (lower.includes("ambient") || lower.includes("sleep")) bpm = 65 + (dynamicSeed % 8);
+      else if (lower.includes("synthwave") || lower.includes("80s")) bpm = 124 + (dynamicSeed % 6);
+      else if (lower.includes("cyberpunk") || lower.includes("darksynth")) bpm = 134 + (dynamicSeed % 6);
+      else if (lower.includes("edm") || lower.includes("dance") || lower.includes("house")) bpm = 128;
+      else if (lower.includes("cinematic") || lower.includes("epic")) bpm = 95 + (dynamicSeed % 12);
+      else if (lower.includes("rock") || lower.includes("metal")) bpm = 142 + (dynamicSeed % 12);
+      else if (lower.includes("jazz") || lower.includes("blues")) bpm = 106 + (dynamicSeed % 10);
+      else if (lower.includes("8bit") || lower.includes("chiptune")) bpm = 148 + (dynamicSeed % 10);
+      else bpm = 118 + (dynamicSeed % 16);
     }
   }
 
-  // Determine mood / scale
-  let mood = options?.genre ? options.genre.toLowerCase() : "synthwave";
-  if (!options?.genre) {
-    if (lower.includes("lofi") || lower.includes("chill") || lower.includes("relax")) mood = "lofi";
-    else if (lower.includes("cyber") || lower.includes("dark") || lower.includes("industrial")) mood = "cyberpunk";
-    else if (lower.includes("ambient") || lower.includes("space") || lower.includes("meditation")) mood = "ambient";
-    else if (lower.includes("upbeat") || lower.includes("pop") || lower.includes("dance") || lower.includes("energetic")) mood = "upbeat";
-    else {
-      const moods = ["synthwave", "lofi", "cyberpunk", "ambient", "upbeat"];
-      mood = moods[dynamicSeed % moods.length];
-    }
+  // Determine genre & mood
+  let genreKey = options?.genre ? options.genre.toLowerCase() : "synthwave";
+  let genreName = options?.genre || "80s Retro Synthwave";
+  let mood = options?.mood || "Energetic & Driving";
+  let keyName = "A Minor";
+  let drumStyle = "synthwave";
+
+  if (lower.includes("lofi") || lower.includes("chill") || lower.includes("relax") || lower.includes("study") || genreKey.includes("lofi")) {
+    genreKey = "lofi";
+    genreName = "Lo-Fi Chill Hop";
+    mood = "Warm & Nostalgic";
+    keyName = "C Major 7th";
+    drumStyle = "lofi";
+  } else if (lower.includes("cyberpunk") || lower.includes("dark") || lower.includes("industrial") || genreKey.includes("cyber")) {
+    genreKey = "cyberpunk";
+    genreName = "Cyberpunk Darksynth";
+    mood = "Dark & Gritty";
+    keyName = "E Phrygian";
+    drumStyle = "cyberpunk";
+  } else if (lower.includes("cinematic") || lower.includes("epic") || lower.includes("orchestral") || genreKey.includes("cinematic")) {
+    genreKey = "cinematic";
+    genreName = "Cinematic Orchestral Score";
+    mood = "Dramatic & Majestic";
+    keyName = "D Dorian";
+    drumStyle = "cinematic";
+  } else if (lower.includes("ambient") || lower.includes("space") || lower.includes("meditation") || genreKey.includes("ambient")) {
+    genreKey = "ambient";
+    genreName = "Ethereal Ambient";
+    mood = "Dreamy & Meditative";
+    keyName = "F Major Pentatonic";
+    drumStyle = "ambient";
+  } else if (lower.includes("edm") || lower.includes("dance") || lower.includes("house") || genreKey.includes("edm")) {
+    genreKey = "edm";
+    genreName = "Electronic Dance (EDM)";
+    mood = "Euphoric & High Energy";
+    keyName = "F# Minor";
+    drumStyle = "edm";
+  } else if (lower.includes("rock") || lower.includes("metal") || lower.includes("guitar") || genreKey.includes("rock")) {
+    genreKey = "rock";
+    genreName = "Heavy Alternative Rock";
+    mood = "Aggressive & Driving";
+    keyName = "E Minor";
+    drumStyle = "rock";
+  } else if (lower.includes("jazz") || lower.includes("blues") || genreKey.includes("jazz")) {
+    genreKey = "jazz";
+    genreName = "Midnight Jazz & Blues";
+    mood = "Smooth & Soulful";
+    keyName = "F Blues Scale";
+    drumStyle = "jazz";
+  } else if (lower.includes("8bit") || lower.includes("chiptune") || lower.includes("game") || genreKey.includes("8bit")) {
+    genreKey = "8bit";
+    genreName = "8-Bit Retro Chiptune";
+    mood = "Playful & Nostalgic";
+    keyName = "C Major";
+    drumStyle = "8bit";
   }
 
-  const scale = SCALE_FREQUENCIES[mood] || SCALE_FREQUENCIES.synthwave;
+  const scale = SCALE_FREQUENCIES[genreKey] || SCALE_FREQUENCIES.synthwave;
 
-  // LCG PRNG seeded by prompt hash + dynamic seed
+  // PRNG
   let rngState = dynamicSeed;
   const nextRng = () => {
     rngState = (rngState * 1664525 + 1013904223) % 4294967296;
@@ -76,7 +146,7 @@ export function deriveSynthParamsFromPrompt(prompt: string, options?: AudioOptio
   };
 
   const notes: number[] = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 32; i++) {
     const idx = Math.floor(nextRng() * scale.length);
     notes.push(scale[idx]);
   }
@@ -90,7 +160,7 @@ export function deriveSynthParamsFromPrompt(prompt: string, options?: AudioOptio
     chords.push([root, third, fifth]);
   }
 
-  return { seed: dynamicSeed, bpm, mood, notes, chords };
+  return { seed: dynamicSeed, bpm, genre: genreName, mood, keyName, notes, chords, drumStyle };
 }
 
 export async function generateAudio(prompt: string, options?: AudioOptions): Promise<AudioGenerationResult> {

@@ -144,7 +144,7 @@ export const ThemeSwitcher: React.FC<ThemeSwitcherProps> = ({
                 borderColor: "var(--app-accent-border)",
               }}
             >
-              6 Options
+              3 Themes
             </span>
           </div>
 

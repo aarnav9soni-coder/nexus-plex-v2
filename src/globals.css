@@ -91,17 +91,17 @@
 }
 
 :root, [data-theme="dark"] {
-  --app-bg: #0e0e10;
-  --app-panel: rgba(23, 23, 26, 0.7);
-  --app-panel-hover: rgba(35, 35, 42, 0.8);
-  --app-border: rgba(38, 38, 45, 0.8);
-  --app-text: #F3F4F6;
-  --app-text-muted: #9CA3AF;
-  --app-accent: #6366F1;
-  --app-accent-hover: #4F46E5;
-  --app-accent-bg: rgba(99, 102, 241, 0.12);
-  --app-accent-border: rgba(99, 102, 241, 0.35);
-  --app-card: #131317;
+  --app-bg: #080B11;
+  --app-panel: #111622;
+  --app-panel-hover: #192032;
+  --app-border: #1E2638;
+  --app-text: #E2E8F0;
+  --app-text-muted: #94A3B8;
+  --app-accent: #06B6D4;
+  --app-accent-hover: #0891B2;
+  --app-accent-bg: rgba(6, 182, 212, 0.12);
+  --app-accent-border: rgba(6, 182, 212, 0.35);
+  --app-card: #0D121D;
 }
 
 [data-theme="light"] {
@@ -174,11 +174,54 @@
   --app-card: #0F1C35;
 }
 
-/* Global body transition */
+/* Strict Mobile Viewport Architecture & Gesture Control */
+*,
+*::before,
+*::after {
+  touch-action: manipulation;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  -webkit-overflow-scrolling: touch;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+button,
+input,
+textarea,
+select,
+a,
+[role="button"],
+.touch-manipulation {
+  touch-action: manipulation !important;
+}
+
 body {
   background-color: var(--app-bg) !important;
   color: var(--app-text) !important;
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Safe area padding utilities for iOS / Android mobile viewports */
+.safe-area-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-area-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
 /* Dynamic theme overrides for key component colors */
@@ -467,4 +510,22 @@ input[type="reset"],
 .asset-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Hardware Acceleration and Mobile Performance Recharge */
+.gpu-accelerated,
+.chat-scroll-container,
+.prompt-dock-container {
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+}
+
+/* Buttery Smooth Sidebar, Drawer, and Popover Transitions */
+.smooth-spring-transition,
+.sidebar-panel,
+.drawer-panel,
+.popover-panel {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }

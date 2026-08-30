@@ -50,7 +50,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3.5 py-2 min-h-[38px] sm:min-h-[40px] rounded-full border transition-all text-xs font-medium cursor-pointer shadow-sm hover:bg-[#1E2638]/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50 touch-manipulation"
+        className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-h-[36px] sm:min-h-[40px] rounded-full border transition-all text-xs font-medium cursor-pointer shadow-sm hover:bg-[#1E2638]/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50 touch-manipulation max-w-full"
         style={{
           backgroundColor: "var(--app-panel)",
           borderColor: "var(--app-border)",
@@ -60,7 +60,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         aria-haspopup="true"
       >
         <Icon className="w-4 h-4 shrink-0 text-[#06B6D4]" />
-        <span className="font-semibold tracking-tight truncate max-w-[130px] sm:max-w-[180px]">{currentModel.name}</span>
+        <span className="font-semibold tracking-tight truncate max-w-[95px] xs:max-w-[140px] sm:max-w-[180px]">{currentModel.name}</span>
         <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 text-slate-400 shrink-0 ${isOpen ? "rotate-180" : ""}`} />
       </button>
 

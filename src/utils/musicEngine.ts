@@ -51,18 +51,25 @@ export async function generateMusicTrack(
         genre: options?.genre,
         tempo: options?.tempo,
         image: options?.image,
+        seed: dynamicSeed,
       }),
     });
 
     if (res.ok) {
       const data = await res.json();
-      if (data.url && (data.url.startsWith("data:") || data.url.startsWith("http"))) {
+      const audioUrl = data.url || data.audioUrl;
+      if (audioUrl && (audioUrl.startsWith("data:") || audioUrl.startsWith("http") || audioUrl.startsWith("blob:"))) {
         return {
-          url: data.url,
+          url: audioUrl,
+          audioUrl: audioUrl,
           prompt: enrichedPrompt,
           model: data.model || modelToUse,
-          bpm: options?.tempo || 120,
-          mood: options?.genre || "Ambient / Electronic",
+          genre: data.genre || options?.genre || "80s Retro Synthwave",
+          bpm: data.bpm || data.tempo || options?.tempo || 120,
+          mood: data.mood || options?.mood || "Energetic & Driving",
+          key: data.key || "A Minor",
+          durationSeconds: data.durationSeconds || duration,
+          seed: data.seed || dynamicSeed,
           lyrics: data.lyrics,
         };
       }
@@ -76,6 +83,7 @@ export async function generateMusicTrack(
   const audioContext = new AudioCtx();
 
   const synthParams = deriveSynthParamsFromPrompt(enrichedPrompt, {
+    ...options,
     seed: dynamicSeed,
   });
 
@@ -94,10 +102,15 @@ export async function generateMusicTrack(
 
   return {
     url: cacheBustedUrl,
+    audioUrl: cacheBustedUrl,
     prompt: enrichedPrompt,
-    model: modelToUse,
+    model: `Nexus Neural Engine (${synthParams.genre} • ${synthParams.bpm} BPM)`,
+    genre: synthParams.genre,
     bpm: synthParams.bpm,
     mood: synthParams.mood,
+    key: synthParams.keyName,
+    durationSeconds: Math.min(30, duration),
+    seed: dynamicSeed,
   };
 }
 

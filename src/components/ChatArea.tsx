@@ -28,6 +28,9 @@ import {
   VolumeX,
   ArrowDown,
   CloudSun,
+  UserCheck,
+  ArrowRight,
+  AlertCircle,
 } from "lucide-react";
 import { CodeBlock } from "./CodeBlock";
 import { ChatMessageData } from "@/utils/GeminiClient";
@@ -37,6 +40,8 @@ import { sanitizeResponseText } from "@/utils/textSanitizer";
 import { ChatHeader } from "./ChatHeader";
 import { showSuccess, showError } from "@/utils/toast";
 import { getModelConfig } from "@/utils/modelConfig";
+import { validateAndSanitizeDisplayName } from "@/utils/profanityFilter";
+import { NEXUS_USER_NAME_KEY } from "@/utils/userStore";
 
 export function MinimalInlineIndicator({ text }: { text?: string }) {
   return (
@@ -100,10 +105,24 @@ interface ChatAreaProps {
   selectedModel?: string;
   userEmail?: string;
   userName?: string;
+  onUpdateUserName?: (name: string) => void;
+  onOpenAuth?: () => void;
   onClearChat?: () => void;
   onRegenerateMessage?: (messageId: string) => void;
   onDeleteMessage?: (messageId: string) => void;
+  onToggleArtifacts?: () => void;
+  isArtifactsOpen?: boolean;
+  artifactCount?: number;
 }
+
+const ROTATING_WELCOME_GREETINGS = [
+  "How can I help you today?",
+  "What would you like to create today?",
+  "Ready to create something new?",
+  "What's on your mind?",
+  "What are we exploring today?",
+  "Let's bring your ideas to life.",
+];
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
@@ -115,11 +134,76 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   selectedModel = "gemini-3.7-flash",
   userEmail,
   userName,
+  onUpdateUserName,
+  onOpenAuth,
   onClearChat,
   onRegenerateMessage,
   onDeleteMessage,
+  onToggleArtifacts,
+  isArtifactsOpen = false,
+  artifactCount = 0,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [greetingIndex, setGreetingIndex] = useState(0);
+
+  // Check if custom user name is configured
+  const [hasCustomName, setHasCustomName] = useState(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
+      return Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User");
+    }
+    return false;
+  });
+
+  const [inlineNameInput, setInlineNameInput] = useState("");
+  const [inlineNameError, setInlineNameError] = useState("");
+
+  useEffect(() => {
+    const handleNameSync = () => {
+      const stored = localStorage.getItem(NEXUS_USER_NAME_KEY);
+      setHasCustomName(Boolean(stored && stored.trim() && stored !== "Friend" && stored !== "User"));
+    };
+    window.addEventListener("nexus-user-name-updated", handleNameSync);
+    window.addEventListener("nexus-user-auth-change", handleNameSync);
+    return () => {
+      window.removeEventListener("nexus-user-name-updated", handleNameSync);
+      window.removeEventListener("nexus-user-auth-change", handleNameSync);
+    };
+  }, []);
+
+  // Dynamic rotating greeting interval
+  useEffect(() => {
+    if (messages.length > 0) return;
+    const timer = setInterval(() => {
+      setGreetingIndex((prev) => (prev + 1) % ROTATING_WELCOME_GREETINGS.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [messages.length]);
+
+  const handleSaveInlineName = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setInlineNameError("");
+
+    const validation = validateAndSanitizeDisplayName(inlineNameInput);
+    if (!validation.isValid) {
+      const err = validation.errorMessage || "Please enter a valid display name.";
+      setInlineNameError(err);
+      showError(err);
+      return;
+    }
+
+    const clean = validation.sanitizedName;
+    localStorage.setItem(NEXUS_USER_NAME_KEY, clean);
+    setHasCustomName(true);
+    if (onUpdateUserName) {
+      onUpdateUserName(clean);
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: clean } }));
+    }
+    showSuccess(`Welcome, ${clean}!`);
+  };
+
   const derivedFirstName = (userName && userName.trim() && userName !== "Guest Workspace User" ? userName.trim() : "there").split(" ")[0] || "there";
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -161,6 +245,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   const handleScroll = () => {
     if (!scrollRef.current) return;
+    if (messages.length === 0) {
+      setIsUserScrolledUp(false);
+      setShowScrollButton(false);
+      return;
+    }
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
     const distanceToBottom = scrollHeight - scrollTop - clientHeight;
     // Detect if user has manually scrolled up (more than 90px from bottom)
@@ -210,146 +299,171 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       {/* Subtle Top-Center Ambient Glow Aura */}
       <div className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[280px] bg-gradient-to-b from-indigo-500/10 via-purple-500/5 to-transparent blur-3xl -z-10 rounded-full" />
 
-      {/* Top Workspace Action Header with Export Dropdown */}
+      {/* Top Workspace Action Header with Export Dropdown & Artifact Canvas Toggle */}
       <ChatHeader
         sessionTitle={sessionTitle}
         messages={messages}
         selectedModel={selectedModel}
         userEmail={userEmail}
         onClearChat={onClearChat}
+        onToggleArtifacts={onToggleArtifacts}
+        isArtifactsOpen={isArtifactsOpen}
+        artifactCount={artifactCount}
       />
 
       <div
         ref={scrollRef}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-4 py-6 pb-32 sm:pb-36 space-y-6 scrollbar-thin transition-colors"
-        style={{ backgroundColor: "var(--app-bg)", color: "var(--app-text)" }}
+        style={{
+          backgroundColor: "var(--app-bg)",
+          color: "var(--app-text)",
+          willChange: "transform",
+          transform: "translateZ(0)",
+        }}
       >
-        {/* Gemini-Style Centered Minimalist Welcome Screen */}
+        {/* Sleek Minimalist Gemini/Claude-Style Welcome Screen with Rotating Greetings & Inline Onboarding */}
         <AnimatePresence mode="wait">
           {messages.length === 0 && (
             <motion.div
               key="empty-state"
-              initial={{ opacity: 0, y: 15 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-              className="max-w-2xl mx-auto my-6 md:my-12 text-center space-y-6"
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.3, ease: "easeOut" }}
+              className="max-w-xl mx-auto my-8 md:my-16 text-center space-y-6 px-4"
             >
-              {/* Centered Gemini Hero Greeting */}
+              {/* Centered Glowing Hero Badge */}
               <div className="space-y-3">
-                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 via-indigo-500 to-purple-600 text-white shadow-xl shadow-indigo-500/20 mb-2">
-                  <Sparkles className="w-6 h-6 animate-pulse" />
+                <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 via-indigo-500 to-purple-600 text-white shadow-xl shadow-cyan-500/20 mb-1 animate-in zoom-in-95">
+                  <Sparkles className="w-7 h-7" />
                 </div>
                 <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight">
-                  <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
+                  <span className="bg-gradient-to-r from-cyan-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent">
                     Hello, {derivedFirstName}
                   </span>
                 </h1>
-                <p className="text-lg md:text-xl font-medium text-neutral-400 max-w-lg mx-auto leading-relaxed">
-                  Where would you like to start today?
-                </p>
+
+                {/* Smooth Rotating Greeting Carousel */}
+                <div className="h-10 flex items-center justify-center overflow-hidden">
+                  <AnimatePresence mode="wait">
+                    <motion.p
+                      key={greetingIndex}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      transition={{ duration: 0.35, ease: "easeInOut" }}
+                      className="text-lg md:text-2xl font-semibold text-slate-300 max-w-md mx-auto leading-relaxed"
+                    >
+                      {ROTATING_WELCOME_GREETINGS[greetingIndex]}
+                    </motion.p>
+                  </AnimatePresence>
+                </div>
               </div>
 
-              {/* Translucent Glass Suggestion Cards Grid (Clean 2-column layout for mobile/tablet/desktop) */}
-              {onSendPreset && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-2xl mx-auto pt-2">
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("Draft a comprehensive executive brief with key takeaways, action items, and market context")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-amber-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-amber-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-amber-400 group-hover:text-amber-300">
-                      <FileText className="w-4 h-4 shrink-0" />
-                      <span>Executive Brief</span>
+              {/* Strict Centered Onboarding Gate Card */}
+              {!hasCustomName && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.25 }}
+                  className="max-w-md mx-auto p-5 sm:p-6 rounded-2xl border text-left shadow-2xl space-y-4 backdrop-blur-xl"
+                  style={{
+                    backgroundColor: "var(--app-panel)",
+                    borderColor: "var(--app-accent-border)",
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                      <UserCheck className="w-4 h-4" />
                     </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Draft concise strategic summaries, reports, and action agendas.
-                    </p>
-                  </motion.button>
+                    <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+                      Workspace Onboarding
+                    </span>
+                  </div>
 
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/ppt Create a modern 5-slide pitch deck presentation for AI workspace architecture")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-indigo-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-indigo-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-indigo-400 group-hover:text-indigo-300">
-                      <Layout className="w-4 h-4 shrink-0" />
-                      <span>Slide Deck Preview</span>
-                    </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Generate presentation decks with interactive visual slides.
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                      Welcome! What should we call you before we start?
+                    </h2>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      Enter your preferred display name or continue with Google to unlock prompt inputs and personalize your conversations.
                     </p>
-                  </motion.button>
+                  </div>
 
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("Check current local weather, temperature, atmospheric forecast, and conditions")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-cyan-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-cyan-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-cyan-400 group-hover:text-cyan-300">
-                      <CloudSun className="w-4 h-4 shrink-0" />
-                      <span>Check Local Weather</span>
-                    </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Inspect atmospheric conditions, forecasts, and live weather radar.
-                    </p>
-                  </motion.button>
+                  <form onSubmit={handleSaveInlineName} className="space-y-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineNameInput}
+                          onChange={(e) => {
+                            setInlineNameInput(e.target.value);
+                            if (inlineNameError) setInlineNameError("");
+                          }}
+                          placeholder="Enter your display name (e.g. Alex)..."
+                          maxLength={32}
+                          className="flex-1 px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border bg-slate-900/80 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-400 focus:border-cyan-400 transition-all touch-manipulation font-medium"
+                          style={{ borderColor: inlineNameError ? "#f43f5e" : "var(--app-border)" }}
+                        />
+                        <button
+                          type="submit"
+                          disabled={!inlineNameInput.trim()}
+                          className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-lg shadow-cyan-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 touch-manipulation shrink-0 cursor-pointer"
+                        >
+                          <span>Continue</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
 
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("Write a clean React component with Tailwind CSS for a sleek real-time analytics dashboard")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-emerald-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-emerald-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-emerald-400 group-hover:text-emerald-300">
-                      <Code2 className="w-4 h-4 shrink-0" />
-                      <span>Code & Architecture</span>
+                      {inlineNameError && (
+                        <div className="flex items-center gap-1.5 text-xs text-rose-400 pt-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{inlineNameError}</span>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Write, review, or debug web application code with live formatting.
-                    </p>
-                  </motion.button>
+                  </form>
 
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/vision Create a futuristic cyberpunk neon cityscape with volumetric fog and cyan highlights")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-purple-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-purple-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-purple-400 group-hover:text-purple-300">
-                      <Wand2 className="w-4 h-4 shrink-0" />
-                      <span>Vision & Artwork</span>
-                    </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Synthesize visual graphics, digital illustrations, and artwork.
-                    </p>
-                  </motion.button>
+                  {onOpenAuth && (
+                    <div className="pt-1">
+                      <div className="relative flex items-center justify-center my-2">
+                        <div className="border-t w-full border-slate-700/50" />
+                        <span className="bg-[var(--app-panel)] px-2 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+                          or
+                        </span>
+                      </div>
 
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => onSendPreset("/reason Brainstorm 5 innovative features for an AI agent platform with streaming SSE")}
-                    className="p-3.5 rounded-2xl bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 hover:border-pink-500/50 hover:bg-neutral-800/60 hover:shadow-lg hover:shadow-pink-500/10 transition-all text-left group cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs mb-1 text-pink-400 group-hover:text-pink-300">
-                      <Brain className="w-4 h-4 shrink-0" />
-                      <span>Live Reasoning</span>
+                      <button
+                        type="button"
+                        onClick={onOpenAuth}
+                        className="w-full py-2.5 px-4 rounded-xl border border-slate-700/80 hover:border-slate-600 bg-slate-800/50 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2.5 transition-all shadow-sm touch-manipulation cursor-pointer"
+                      >
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                          <path
+                            fill="#4285F4"
+                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                          />
+                        </svg>
+                        <span>Continue with Google</span>
+                      </button>
                     </div>
-                    <p className="text-[11px] text-neutral-400 line-clamp-2 leading-relaxed">
-                      Execute deep chain-of-thought analysis and system architecture design.
-                    </p>
-                  </motion.button>
-                </div>
+                  )}
+                </motion.div>
               )}
             </motion.div>
           )}
@@ -619,8 +733,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     {msg?.generatedAudio && (
                       <AudioPlayerCard
                         prompt={msg.generatedAudio.prompt}
+                        audioUrl={msg.generatedAudio.audioUrl || msg.generatedAudio.url}
                         genre={msg.generatedAudio.genre}
-                        bpm={msg.generatedAudio.bpm}
+                        bpm={msg.generatedAudio.bpm || msg.generatedAudio.tempo}
+                        tempo={msg.generatedAudio.tempo || msg.generatedAudio.bpm}
+                        mood={msg.generatedAudio.mood}
+                        keyScale={msg.generatedAudio.key}
+                        durationSeconds={msg.generatedAudio.durationSeconds}
+                        model={msg.generatedAudio.model}
+                        seed={msg.generatedAudio.seed}
                       />
                     )}
 
@@ -723,7 +844,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
       {/* Floating Scroll to Bottom Button */}
       <AnimatePresence>
-        {showScrollButton && (
+        {showScrollButton && messages.length > 0 && (
           <motion.button
             initial={{ opacity: 0, y: 15, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
