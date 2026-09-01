@@ -17,7 +17,7 @@ import { checkCapabilityQuery } from "@/utils/capabilityRouter";
 import { generateImage } from "@/utils/imageEngine";
 import { startAsyncVideoGeneration, pollVideoGenerationStatus } from "@/utils/videoEngine";
 import { generateMusicTrack } from "@/utils/musicEngine";
-import { isIdentityQuestion, getIdentityResponse } from "@/utils/systemPrompt";
+import { isIdentityQuestion, getIdentityResponse, isImageModelQuestion, IMAGE_MODEL_RESPONSE } from "@/utils/systemPrompt";
 import { getModelConfig } from "@/utils/modelConfig";
 
 export interface UseChatOptions {
@@ -95,6 +95,23 @@ export function useChat(options: UseChatOptions = {}) {
           id: aiMsgId,
           sender: "ai",
           text: getIdentityResponse(friendlyModelName),
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          isStreaming: false,
+          modelUsed: requestedModel,
+        };
+
+        setMessages((prev) => [...prev, userMsg, aiMsg]);
+        setIsLoading(false);
+        return;
+      }
+
+      // 1b. Check if user is asking what model is used for images
+      if (isImageModelQuestion(promptText) && (!customOptions.files || customOptions.files.length === 0)) {
+        const aiMsgId = `ai_${Date.now()}`;
+        const aiMsg: ChatMessageData = {
+          id: aiMsgId,
+          sender: "ai",
+          text: IMAGE_MODEL_RESPONSE,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           isStreaming: false,
           modelUsed: requestedModel,

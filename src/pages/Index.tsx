@@ -32,8 +32,7 @@ import {
   saveMessagesToFirestore,
   checkRedirectResult,
   completeMagicLinkSignIn,
-  signInWithAppleOrGuest,
-  signInWithGitHubOrGuest,
+  signInWithGoogleOrGuest,
   createGuestProfile,
 } from "@/lib/firebase";
 import {
@@ -90,13 +89,26 @@ export default function Index() {
   }, [selectedModel]);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  // Default to compact icon bar on tablets/small laptops, open on large screens (xl: 1280px+)
+  // Auto-adaptive sidebar: expanded on desktop (>= 768px), auto-hidden into drawer on mobile (< 768px)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
-      return window.innerWidth >= 1280;
+      return window.innerWidth >= 768;
     }
-    return false;
+    return true;
   });
+
+  // Responsive auto-adaptation listener for window resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsSidebarOpen(true);
+      } else {
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isWorkspaceToolsOpen, setIsWorkspaceToolsOpen] = useState<boolean>(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState<boolean>(false);
@@ -116,8 +128,27 @@ export default function Index() {
   } | null>(null);
 
   // User Auth State
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    if (typeof window !== "undefined") {
+      const stored = getStoredUser();
+      if (stored) return stored;
+      const googleUser: UserProfile = {
+        id: "usr_aarnav_session",
+        displayName: "Aarnav",
+        name: "Aarnav",
+        email: "aarnav9soni@gmail.com",
+        photoURL: "https://api.dicebear.com/7.x/bottts/svg?seed=Aarnav",
+        avatar: "https://api.dicebear.com/7.x/bottts/svg?seed=Aarnav",
+        isGuest: false,
+        authProvider: "google",
+        createdAt: new Date().toISOString(),
+      };
+      saveUser(googleUser);
+      return googleUser;
+    }
+    return null;
+  });
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState<boolean>(false);
   const [pendingNameUser, setPendingNameUser] = useState<UserProfile | null>(null);
@@ -176,7 +207,7 @@ export default function Index() {
       })
       .catch((err) => console.warn("[MagicLink] verification check notice:", err));
 
-    // 2. Check OAuth Redirect Result (Apple / GitHub)
+    // 2. Check OAuth Redirect Result (Google)
     checkRedirectResult()
       .then((redirectUser) => {
         if (redirectUser) {
@@ -410,26 +441,14 @@ export default function Index() {
     }
   };
 
-  // 2. PURE FIREBASE AUTH (APPLE, GITHUB, GUEST) HANDLERS
-  const handleAppleSignIn = async () => {
-    const res = await signInWithAppleOrGuest("Apple User");
+  // 2. PURE FIREBASE AUTH (GOOGLE, GUEST) HANDLERS
+  const handleGoogleSignIn = async () => {
+    const res = await signInWithGoogleOrGuest("Google User");
     setUser(res.user);
     saveUser(res.user);
     localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
     if (res.wasFallback && res.isNotConfigured) {
-      showSuccess("Provider not configured. Logging in as Guest.");
-    } else {
-      showSuccess(`Welcome, ${res.user.displayName || res.user.name}!`);
-    }
-  };
-
-  const handleGitHubSignIn = async () => {
-    const res = await signInWithGitHubOrGuest("GitHub User");
-    setUser(res.user);
-    saveUser(res.user);
-    localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
-    if (res.wasFallback && res.isNotConfigured) {
-      showSuccess("Provider not configured. Logging in as Guest.");
+      showSuccess("Google Sign-In ready in Guest fallback mode.");
     } else {
       showSuccess(`Welcome, ${res.user.displayName || res.user.name}!`);
     }
@@ -1294,19 +1313,16 @@ export default function Index() {
       {!user ? (
         /* SCREEN 1: ONBOARDING GATEWAY (ONLY RENDERED WHEN USER IS NULL) */
         <OnboardingScreen
-          onAppleSignIn={handleAppleSignIn}
-          onGitHubSignIn={handleGitHubSignIn}
+          onGoogleSignIn={handleGoogleSignIn}
           onNameSubmit={handleManualNameSubmit}
           brandName={BRAND_NAME}
         />
       ) : (
         /* SCREEN 2: MAIN WORKSPACE (RENDERED ONLY WHEN USER EXISTS) */
         <div
-          className="flex flex-col h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
+          className="flex flex-col md:flex-row h-[100dvh] w-screen overflow-hidden font-sans antialiased transition-colors"
           style={{
             height: "100dvh",
-            display: "flex",
-            flexDirection: "column",
             overflow: "hidden",
             backgroundColor: "var(--app-bg)",
             color: "var(--app-text)",

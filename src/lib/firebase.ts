@@ -1,8 +1,7 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
 import {
   getAuth,
-  OAuthProvider,
-  GithubAuthProvider,
+  GoogleAuthProvider,
   sendSignInLinkToEmail,
   isSignInWithEmailLink,
   signInWithEmailLink,
@@ -80,15 +79,11 @@ export const db: Firestore =
     ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
     : getFirestore(firebaseApp);
 
-// Initialize Apple OAuth Provider
-export const appleProvider = new OAuthProvider("apple.com");
-appleProvider.addScope("email");
-appleProvider.addScope("name");
-
-// Initialize GitHub OAuth Provider
-export const githubProvider = new GithubAuthProvider();
-githubProvider.addScope("read:user");
-githubProvider.addScope("user:email");
+// Initialize Native Google OAuth Provider
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope("profile");
+googleProvider.addScope("email");
+googleProvider.setCustomParameters({ prompt: "select_account" });
 
 /**
  * Maps a Firebase user to the application's UserProfile type
@@ -96,16 +91,15 @@ githubProvider.addScope("user:email");
 export function mapFirebaseUserToProfile(
   fbUser: FirebaseUser,
   token?: string,
-  explicitProvider?: "apple" | "github" | "email" | "guest"
+  explicitProvider?: "google" | "email" | "guest"
 ): UserProfile {
   const email = (fbUser.email || `user_${fbUser.uid.slice(0, 8)}@nexus.ai`).toLowerCase().trim();
 
   // Detect auth provider from provider data
-  let providerType: "apple" | "github" | "email" | "guest" = explicitProvider || "guest";
+  let providerType: "google" | "email" | "guest" = explicitProvider || "guest";
   if (!explicitProvider && fbUser.providerData && fbUser.providerData.length > 0) {
     const provId = fbUser.providerData[0]?.providerId;
-    if (provId === "apple.com") providerType = "apple";
-    else if (provId === "github.com") providerType = "github";
+    if (provId === "google.com") providerType = "google";
     else if (provId === "password" || provId?.includes("email")) providerType = "email";
     else providerType = "guest";
   } else if (!explicitProvider && fbUser.isAnonymous) {
@@ -184,9 +178,9 @@ export function createGuestProfile(name: string = "Guest User"): UserProfile {
 }
 
 /**
- * Sign In with Apple (FaceID / TouchID / Apple ID) with popup & redirect fallback
+ * Sign In with Google via Firebase Auth with popup & redirect fallback
  */
-export async function signInWithApple(): Promise<{
+export async function signInWithGoogle(): Promise<{
   user: UserProfile | null;
   error: Error | null;
   isUnauthorizedDomain?: boolean;
@@ -195,7 +189,7 @@ export async function signInWithApple(): Promise<{
   try {
     let result: any = null;
     try {
-      result = await signInWithPopup(auth, appleProvider);
+      result = await signInWithPopup(auth, googleProvider);
     } catch (popupErr: any) {
       const pCode = popupErr?.code || "";
       const pMsg = popupErr?.message || "";
@@ -234,7 +228,7 @@ export async function signInWithApple(): Promise<{
         pMsg.includes("blocked")
       ) {
         try {
-          await signInWithRedirect(auth, appleProvider);
+          await signInWithRedirect(auth, googleProvider);
           return { user: null, error: null };
         } catch (redirectErr: any) {
           const rCode = redirectErr?.code || "";
@@ -268,10 +262,10 @@ export async function signInWithApple(): Promise<{
     }
 
     if (!result?.user) {
-      return { user: null, error: new Error("No user returned from Apple Auth") };
+      return { user: null, error: new Error("No user returned from Google Auth") };
     }
 
-    let profile = mapFirebaseUserToProfile(result.user, undefined, "apple");
+    let profile = mapFirebaseUserToProfile(result.user, undefined, "google");
 
     try {
       const existingDoc = await getUserProfileFromFirestore(result.user.uid);
@@ -312,7 +306,7 @@ export async function signInWithApple(): Promise<{
       errMsg.includes("unauthorized-domain") ||
       errMsg.includes("unauthorized domain");
 
-    console.warn(`[Firebase Auth] Apple Sign-In error (${errCode}): ${errMsg}`);
+    console.warn(`[Firebase Auth] Google Sign-In error (${errCode}): ${errMsg}`);
     return {
       user: null,
       error: err instanceof Error ? err : new Error(errMsg),
@@ -323,140 +317,40 @@ export async function signInWithApple(): Promise<{
 }
 
 /**
- * Sign In with GitHub with popup & redirect fallback
+ * Robust handler for Google provider that ensures zero-deadlock fallback to guest authentication
  */
-export async function signInWithGitHub(): Promise<{
-  user: UserProfile | null;
-  error: Error | null;
-  isUnauthorizedDomain?: boolean;
+export async function signInWithGoogleOrGuest(
+  fallbackName: string = "Google User"
+): Promise<{
+  user: UserProfile;
+  wasFallback: boolean;
   isNotConfigured?: boolean;
+  isUnauthorizedDomain?: boolean;
+  error?: Error;
 }> {
   try {
-    let result: any = null;
-    try {
-      result = await signInWithPopup(auth, githubProvider);
-    } catch (popupErr: any) {
-      const pCode = popupErr?.code || "";
-      const pMsg = popupErr?.message || "";
-
-      if (
-        pCode === "auth/operation-not-allowed" ||
-        pCode === "auth/configuration-not-found" ||
-        pMsg.includes("operation-not-allowed") ||
-        pMsg.includes("not enabled")
-      ) {
-        return {
-          user: null,
-          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/operation-not-allowed"),
-          isNotConfigured: true,
-        };
-      }
-
-      if (
-        pCode === "auth/unauthorized-domain" ||
-        pMsg.includes("unauthorized-domain") ||
-        pMsg.includes("unauthorized domain")
-      ) {
-        return {
-          user: null,
-          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
-          isUnauthorizedDomain: true,
-        };
-      }
-
-      if (
-        pCode === "auth/popup-blocked" ||
-        pCode === "auth/popup-closed-by-user" ||
-        pCode === "auth/cancelled-popup-request" ||
-        pCode === "auth/operation-not-supported-in-this-environment" ||
-        pMsg.includes("popup") ||
-        pMsg.includes("blocked")
-      ) {
-        try {
-          await signInWithRedirect(auth, githubProvider);
-          return { user: null, error: null };
-        } catch (redirectErr: any) {
-          const rCode = redirectErr?.code || "";
-          const rMsg = redirectErr?.message || "";
-          if (
-            rCode === "auth/operation-not-allowed" ||
-            rCode === "auth/configuration-not-found" ||
-            rMsg.includes("operation-not-allowed")
-          ) {
-            return {
-              user: null,
-              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/operation-not-allowed"),
-              isNotConfigured: true,
-            };
-          }
-          if (
-            rCode === "auth/unauthorized-domain" ||
-            rMsg.includes("unauthorized-domain") ||
-            rMsg.includes("unauthorized domain")
-          ) {
-            return {
-              user: null,
-              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
-              isUnauthorizedDomain: true,
-            };
-          }
-          throw redirectErr;
-        }
-      }
-      throw popupErr;
+    const res = await signInWithGoogle();
+    if (res.user) {
+      return { user: res.user, wasFallback: false };
     }
-
-    if (!result?.user) {
-      return { user: null, error: new Error("No user returned from GitHub Auth") };
-    }
-
-    let profile = mapFirebaseUserToProfile(result.user, undefined, "github");
-
-    try {
-      const existingDoc = await getUserProfileFromFirestore(result.user.uid);
-      if (existingDoc) {
-        profile = {
-          ...profile,
-          ...existingDoc,
-          avatar: profile.avatar || existingDoc.avatar,
-          name: profile.name || existingDoc.name,
-        };
-      } else {
-        await saveUserProfileToFirestore(profile);
-      }
-    } catch (fsErr) {
-      console.warn("[Firebase Auth] Firestore profile sync notice:", fsErr);
-    }
-
-    saveUser(profile);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
-        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
-        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
-      } catch (_) {}
-    }
-
-    return { user: profile, error: null };
-  } catch (err: any) {
-    const errCode = err?.code || "";
-    const errMsg = err?.message || String(err);
-    const isNotConfigured =
-      errCode === "auth/operation-not-allowed" ||
-      errCode === "auth/configuration-not-found" ||
-      errMsg.includes("operation-not-allowed") ||
-      errMsg.includes("not enabled");
-    const isUnauthorizedDomain =
-      errCode === "auth/unauthorized-domain" ||
-      errMsg.includes("unauthorized-domain") ||
-      errMsg.includes("unauthorized domain");
-
-    console.warn(`[Firebase Auth] GitHub Sign-In error (${errCode}): ${errMsg}`);
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
     return {
-      user: null,
-      error: err instanceof Error ? err : new Error(errMsg),
-      isUnauthorizedDomain,
-      isNotConfigured,
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: res.isNotConfigured,
+      isUnauthorizedDomain: res.isUnauthorizedDomain,
+      error: res.error || undefined,
+    };
+  } catch (error: any) {
+    console.warn("[Firebase Auth] Google Provider encountered error. Defaulting to Guest:", error);
+    const guest = createGuestProfile(fallbackName);
+    saveUser(guest);
+    return {
+      user: guest,
+      wasFallback: true,
+      isNotConfigured: error?.code === "auth/operation-not-allowed",
+      error: error instanceof Error ? error : new Error(String(error)),
     };
   }
 }
@@ -539,84 +433,6 @@ export async function completeMagicLinkSignIn(fallbackEmail?: string): Promise<{
 }
 
 /**
- * Robust handler for Apple provider that ensures zero-deadlock fallback to guest authentication
- */
-export async function signInWithAppleOrGuest(
-  fallbackName: string = "Apple User"
-): Promise<{
-  user: UserProfile;
-  wasFallback: boolean;
-  isNotConfigured?: boolean;
-  isUnauthorizedDomain?: boolean;
-  error?: Error;
-}> {
-  try {
-    const res = await signInWithApple();
-    if (res.user) {
-      return { user: res.user, wasFallback: false };
-    }
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: res.isNotConfigured,
-      isUnauthorizedDomain: res.isUnauthorizedDomain,
-      error: res.error || undefined,
-    };
-  } catch (error: any) {
-    console.warn("[Firebase Auth] Apple Provider encountered error. Defaulting to Guest:", error);
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: error?.code === "auth/operation-not-allowed",
-      error: error instanceof Error ? error : new Error(String(error)),
-    };
-  }
-}
-
-/**
- * Robust handler for GitHub provider that ensures zero-deadlock fallback to guest authentication
- */
-export async function signInWithGitHubOrGuest(
-  fallbackName: string = "GitHub User"
-): Promise<{
-  user: UserProfile;
-  wasFallback: boolean;
-  isNotConfigured?: boolean;
-  isUnauthorizedDomain?: boolean;
-  error?: Error;
-}> {
-  try {
-    const res = await signInWithGitHub();
-    if (res.user) {
-      return { user: res.user, wasFallback: false };
-    }
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: res.isNotConfigured,
-      isUnauthorizedDomain: res.isUnauthorizedDomain,
-      error: res.error || undefined,
-    };
-  } catch (error: any) {
-    console.warn("[Firebase Auth] GitHub Provider encountered error. Defaulting to Guest:", error);
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: error?.code === "auth/operation-not-allowed",
-      error: error instanceof Error ? error : new Error(String(error)),
-    };
-  }
-}
-
-/**
  * Direct 1-Click Guest Authentication
  */
 export function signInAsGuest(guestName: string = "Guest User"): UserProfile {
@@ -626,7 +442,7 @@ export function signInAsGuest(guestName: string = "Guest User"): UserProfile {
 }
 
 /**
- * Checks for pending OAuth redirect completion on page load (Apple / GitHub)
+ * Checks for pending OAuth redirect completion on page load (Google)
  */
 export async function checkRedirectResult(): Promise<UserProfile | null> {
   try {

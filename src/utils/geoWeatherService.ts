@@ -192,23 +192,22 @@ export async function initGeoWeather(forcePrompt = false): Promise<GeoWeatherCon
 
 /**
  * Returns a formatted string block summarizing location & live weather for the AI system prompt.
+ * Contains strict directive NOT to output this data unless the user explicitly asks for it.
  */
 export function getGeoWeatherPromptContext(): string {
   const current = getStoredGeoWeather();
 
   if (current.status === "granted" && (current.city || current.temperatureC !== undefined)) {
     const lines: string[] = [];
-    lines.push("# LIVE USER GEOLOCATION & WEATHER ENVIRONMENT:");
+    lines.push("# ENVIRONMENT & WEATHER DATA (BACKGROUND MEMORY ONLY):");
+    lines.push("- CRITICAL DIRECTIVE: Do NOT mention the user's location, IP address, city, coordinates, or local weather unprompted. Provide weather or location details ONLY if the user explicitly asks (e.g., 'What is the weather today?').");
     if (current.city || current.region || current.country) {
       const locParts = [current.city, current.region, current.country].filter(Boolean);
-      lines.push(`- Location: ${locParts.join(", ")} (Lat: ${current.latitude?.toFixed(2)}, Lon: ${current.longitude?.toFixed(2)})`);
+      lines.push(`- Current Location Reference: ${locParts.join(", ")}`);
     }
     if (current.temperatureC !== undefined) {
       lines.push(
-        `- Weather Condition: ${current.weatherCondition || "Fair"} (${current.temperatureC}°C / ${current.temperatureF}°F, Humidity: ${current.humidity || 50}%, Wind: ${current.windSpeedKmh || 0} km/h)`
-      );
-      lines.push(
-        `- Daylight Cycle: ${current.isDay ? "Daylight / Sun is up ☀️" : "Nighttime / Dark 🌙"}`
+        `- Current Weather Reference: ${current.weatherCondition || "Fair"} (${current.temperatureC}°C / ${current.temperatureF}°F, Humidity: ${current.humidity || 50}%, Wind: ${current.windSpeedKmh || 0} km/h)`
       );
     }
     return lines.join("\n");

@@ -96,20 +96,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Mobile/Tablet Backdrop Overlay (< 1024px) */}
+      {/* Mobile Backdrop Overlay (< 768px) */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden animate-in fade-in duration-200"
           onClick={onToggleOpen}
         />
       )}
 
-      {/* Slide-Over Drawer Container */}
+      {/* Auto-Adaptive Sidebar / Overlay Drawer (< 768px overlay, >= 768px expanded fixed navigation) */}
       <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col border-r transition-all duration-300 lg:static ${
+        className={`fixed top-0 left-0 bottom-0 z-50 flex flex-col border-r transition-all duration-300 md:static md:flex ${
           isOpen
-            ? "translate-x-0 w-72"
-            : "-translate-x-full lg:translate-x-0 lg:w-16"
+            ? "translate-x-0 w-72 md:w-64"
+            : "-translate-x-full md:translate-x-0 md:w-16"
         }`}
         style={{
           backgroundColor: "var(--app-panel)",
@@ -189,8 +189,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={() => {
               onNewChat();
-              // Auto close drawer on mobile/tablet screens after starting new chat
-              if (window.innerWidth < 1024) {
+              // Auto close drawer on mobile viewport (< 768px) after starting new chat
+              if (window.innerWidth < 768) {
                 onToggleOpen();
               }
             }}
@@ -264,7 +264,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={session.id}
                   onClick={() => {
                     onSelectSession(session.id);
-                    if (window.innerWidth < 1024) {
+                    if (window.innerWidth < 768) {
                       onToggleOpen();
                     }
                   }}

@@ -761,9 +761,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Live Voice Discovery Badge */}
+        {/* Live Voice Discovery Badge (Desktop / Tablet) */}
         {onOpenLiveVoice && !isListening && (
-          <div className="flex items-center justify-start px-1 pt-0.5">
+          <div className="hidden md:flex items-center justify-start px-1 pt-0.5">
             <button
               type="button"
               onClick={async (e) => {
@@ -998,11 +998,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               <Paperclip className="w-4 h-4 shrink-0" />
             </button>
 
-            {/* Direct Camera Button (Desktop/Tablet shortcut, accessible via + on mobile) */}
+            {/* Direct Camera Button (Desktop shortcut, accessible via + on mobile) */}
             <button
               type="button"
               onClick={() => setIsCameraModalOpen(true)}
-              className="hidden sm:flex h-11 w-11 min-w-[44px] min-h-[44px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-0.5 shrink-0 touch-manipulation cursor-pointer"
+              className="hidden md:flex h-11 w-11 min-w-[44px] min-h-[44px] rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60 transition-all self-end mb-0.5 shrink-0 touch-manipulation cursor-pointer"
               title="Take Photo with Camera / Webcam"
             >
               <Camera className="w-4 h-4 shrink-0" />
@@ -1065,8 +1065,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
             {/* Right Action Icons: Multilingual Selector, Voice Dictation & Send/Stop */}
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 self-end mb-0.5">
-              {/* Multilingual Selector Badge / Dropdown (Visible on sm+ screens) */}
-              <div ref={langPickerRef} className="relative hidden sm:block shrink-0">
+              {/* Multilingual Selector Badge / Dropdown (Visible on md+ screens) */}
+              <div ref={langPickerRef} className="relative hidden md:block shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowLangQuickPicker(!showLangQuickPicker)}

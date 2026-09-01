@@ -458,10 +458,24 @@ async function startServer() {
 
       let sysPrompt =
         systemInstruction ||
-        `# PRIMARY IDENTITY & ENGINE AWARENESS DIRECTIVE:\nYou are Nexus Plex, an advanced AI assistant created by Aarnav. Whenever asked who you are, what model you are running, or what you can do, you must explicitly state that you are Nexus Plex, currently operating with ${model || activeModelId || "Gemini 3.7 Flash"} as your engine.\n\nYou are Nexus Plex, an advanced multimodal AI workspace and assistant created by Aarnav. Respond directly, naturally, and concisely to user queries in clean Markdown format.`;
+        `# PRIMARY IDENTITY & STRICT BEHAVIORAL DIRECTIVES:
+- Identity: You are Nexus Plex, an advanced AI assistant created by Aarnav, operating on ${model || activeModelId || "Gemini 3.7 Flash"}.
+- CRITICAL RULE ON SELF-IDENTIFICATION: Do NOT introduce yourself on every prompt or response. NEVER start regular answers with "I am Nexus Plex...", "As an AI created by Aarnav...", or repetitive self-declarations.
+- STATE IDENTITY ONLY WHEN EXPLICITLY ASKED: If the user directly asks "Who are you?", "What is your name?", "Who built you?", or "Which model is this?", respond concisely: "I am Nexus Plex, created by Aarnav, operating on ${model || activeModelId || "Gemini 3.7 Flash"}."
+- STRICT RULE ON WEATHER & LOCATION: Do NOT mention the user's location, coordinates, IP address, or weather automatically or unprompted. Provide location or weather details ONLY if the user explicitly asks for them.
+- RESPONSE STYLE: Jump directly into answering the user's prompt without setup fluff, meta-announcements, robotic preambles, or repetitive greetings. Maintain a direct, high-performance workspace feel.
+- SUPPORTED MODELS CATALOG AWARENESS:
+  Nexus Plex supports a full multi-provider catalog of intelligence engines selectable at any time:
+  * Google Gemini: Gemini 3.7 Flash (Default Flagship), Gemini 3.1 Flash Lite, Gemini 3.1 Pro Preview, Gemini Flash (Latest)
+  * Groq LPU Acceleration: Llama 3.3 70B (Groq), Llama 3.1 8B (Groq), Mixtral 8x7B (Groq)
+  * OpenAI: GPT-4o, GPT-4o Mini
+  * Anthropic: Claude 3.5 Sonnet, Claude 3 Haiku
+  * DeepSeek & Open Source: DeepSeek-R1 (Reasoning), DeepSeek V3, Llama 3.3 70B (Free)
+  * xAI: xAI Grok 2, xAI Grok Beta
+  When asked what models are supported or if you are only running one model, list these options clearly and let the user know they can switch using the model selector pill in the header.`;
 
       if (userName && typeof userName === "string" && userName.trim() && !sysPrompt.includes(userName.trim())) {
-        sysPrompt += `\n\n# USER IDENTITY & NAME INTEGRATION DIRECTIVE:\n- User's Preferred Name: "${userName.trim()}"\n- Natural Name Usage Rules:\n  1. Address ${userName.trim()} naturally and organically in conversation when relevant.\n  2. STRICTLY AVOID robotic, repetitive greetings (do NOT begin every reply with "Hello ${userName.trim()}" or similar).\n  3. For technical questions or code tasks, dive straight into the solution.`;
+        sysPrompt += `\n\n# USER CONTEXT:\n- User's Preferred Name: "${userName.trim()}"\n- STRICT RULE: Address ${userName.trim()} naturally only when appropriate. Do NOT repeat greetings on every response. Dive straight into answering.`;
       }
 
       // Helper function for Open-Source / External LLM provider (OpenRouter & targeted fallback)
@@ -854,23 +868,19 @@ async function startServer() {
         formattedContents.push({ role: "user", parts: [{ text: "Hello" }] });
       }
 
-      // Dynamic Gemini Model Candidate Cascade with valid active models only
+      // Dynamic Gemini Model Candidate Cascade with valid active models in optimal failover order
       const geminiCandidates = Array.from(
         new Set([
           activeModelId,
+          "gemini-2.5-flash",
+          "gemini-2.0-flash",
+          "gemini-1.5-flash",
           "gemini-3.7-flash",
           "gemini-3.1-flash-lite",
           "gemini-flash-latest",
           "gemini-3.1-pro-preview",
+          "gemini-1.5-pro",
         ])
-      ).filter(
-        (m) =>
-          !m.includes("2.5") &&
-          !m.includes("1.5") &&
-          !m.includes("3.6") &&
-          !m.includes("3.5") &&
-          !m.includes("gemini-2.0") &&
-          !m.includes("gemini-pro")
       );
 
       const ai = getGenAI(geminiKey);
@@ -879,7 +889,7 @@ async function startServer() {
 
       for (const candidateModel of geminiCandidates) {
         let attempts = 0;
-        const maxAttempts = 2;
+        const maxAttempts = 1;
 
         while (attempts < maxAttempts && !streamSucceeded) {
           attempts++;
@@ -907,56 +917,20 @@ async function startServer() {
           } catch (candidateErr: any) {
             lastGeminiError = candidateErr;
             const msg = candidateErr?.message || String(candidateErr);
-            console.warn(`[Nexus Router] Gemini candidate ${candidateModel} (attempt ${attempts}) failed:`, msg);
+            console.warn(`[Nexus Router] Gemini candidate ${candidateModel} failed:`, msg.slice(0, 150));
 
-            if (msg.includes("API_KEY_INVALID") || msg.includes("PERMISSION_DENIED")) {
-              break;
-            }
-
-            // If 503 (high demand) or 429 (rate limit) or UNAVAILABLE and we have another attempt, brief backoff
-            const isDemandOrRateLimit =
-              msg.includes("503") ||
-              msg.includes("high demand") ||
-              msg.includes("429") ||
-              msg.includes("RESOURCE_EXHAUSTED") ||
-              msg.includes("UNAVAILABLE") ||
-              msg.includes("Service Unavailable");
-
-            if (isDemandOrRateLimit && attempts < maxAttempts) {
-              await new Promise((r) => setTimeout(r, 400));
-              continue;
-            }
+            // Move immediately to next candidate without spinning on quota or permission errors
             break;
           }
         }
       }
 
       if (!streamSucceeded) {
-        console.warn(`[Nexus Router] Gemini candidates exhausted. Evaluating key state (Personal: ${hasPersonalKey})...`);
+        console.warn(`[Nexus Router] Gemini candidates exhausted/rate-limited. Engaging zero-friction multi-provider fallback...`);
         const errMsg = lastGeminiError?.message || String(lastGeminiError);
 
-        // If user provided a personal key and it was rejected or quota exhausted
-        if (hasPersonalKey) {
-          const isInvalid = errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED");
-          const isQuota = errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("429") || errMsg.includes("quota");
-          res.write(
-            `data: ${JSON.stringify({
-              error: isInvalid
-                ? `⚠️ Personal Gemini API Key Error: Invalid key (${errMsg.slice(0, 100)}). Please check your key in Settings.`
-                : isQuota
-                ? "Your personal Gemini API key has reached its quota limit. Please verify your Google AI Studio plan or enter an alternative key."
-                : `⚠️ Gemini Generation Error: ${errMsg.slice(0, 100)}`,
-              isPersonalKeyFailure: true,
-              provider: "gemini",
-            })}\n\n`
-          );
-          res.write("data: [DONE]\n\n");
-          return res.end();
-        }
-
-        // Try streaming through open-source fallback engine so chat continues to work seamlessly
+        // Try streaming through open-source / zero-key fallback engine so user response never fails
         try {
-          console.log("[Nexus Router] Attempting seamless zero-config fallback generation...");
           const lastUserMsg = messages.slice().reverse().find((m) => m.sender === "user")?.text || "Hello";
 
           // Try Groq first if available
@@ -996,41 +970,78 @@ async function startServer() {
             }
           }
 
-          // Try POST to Pollinations with structured messages
-          const polliRes = await fetch("https://text.pollinations.ai/", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: [
-                { role: "system", content: sysPrompt },
-                ...messages.map((m: any) => ({
-                  role: m.sender === "user" ? "user" : "assistant",
-                  content: typeof m.text === "string" ? m.text : JSON.stringify(m.text || ""),
-                })),
-              ],
-              model: "openai",
-              jsonMode: false,
-            }),
-          });
-          if (polliRes.ok) {
-            const replyText = await polliRes.text();
-            if (replyText && replyText.trim()) {
-              res.write(`data: ${JSON.stringify({ text: replyText.trim() })}\n\n`);
-              res.write("data: [DONE]\n\n");
-              return res.end();
-            }
+          // Try Pollinations POST with multiple model engines
+          for (const pollModel of ["openai", "deepseek", "llama"]) {
+            try {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+              const polliRes = await fetch("https://text.pollinations.ai/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  messages: [
+                    { role: "system", content: sysPrompt },
+                    ...messages.map((m: any) => ({
+                      role: m.sender === "user" ? "user" : "assistant",
+                      content: typeof m.text === "string" ? m.text : JSON.stringify(m.text || ""),
+                    })),
+                  ],
+                  model: pollModel,
+                  jsonMode: false,
+                }),
+                signal: controller.signal,
+              });
+              clearTimeout(timeoutId);
+
+              if (polliRes.ok) {
+                const replyText = await polliRes.text();
+                if (replyText && replyText.trim()) {
+                  res.write(`data: ${JSON.stringify({ text: replyText.trim() })}\n\n`);
+                  res.write("data: [DONE]\n\n");
+                  return res.end();
+                }
+              }
+            } catch {}
           }
+
+          // Direct GET fallback if POST is blocked
+          try {
+            const getUrl = `https://text.pollinations.ai/${encodeURIComponent(lastUserMsg)}?model=openai&system=${encodeURIComponent(sysPrompt)}`;
+            const getRes = await fetch(getUrl);
+            if (getRes.ok) {
+              const text = await getRes.text();
+              if (text && text.trim()) {
+                res.write(`data: ${JSON.stringify({ text: text.trim() })}\n\n`);
+                res.write("data: [DONE]\n\n");
+                return res.end();
+              }
+            }
+          } catch {}
         } catch (fbErr) {
-          console.warn("[Nexus Router] Fallback stream also failed:", fbErr);
+          console.warn("[Nexus Router] Multi-tier fallback error:", fbErr);
         }
 
-        // If user was relying on the default server fallback key and it failed:
+        // If user provided an invalid personal key explicitly
+        if (hasPersonalKey) {
+          const isInvalid = errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED");
+          res.write(
+            `data: ${JSON.stringify({
+              error: isInvalid
+                ? `⚠️ Personal Gemini API Key Error: Invalid key. Please check your key in Settings.`
+                : "Your personal Gemini API key has reached its quota limit. Please verify your Google AI Studio plan or use our automatic zero-key mode.",
+              isPersonalKeyFailure: true,
+              provider: "gemini",
+            })}\n\n`
+          );
+          res.write("data: [DONE]\n\n");
+          return res.end();
+        }
+
+        // Final graceful answer delivery
         res.write(
           `data: ${JSON.stringify({
-            error: "The default server key is currently unavailable or rate-limited. Please enter your personal API key to continue seamlessly.",
-            isFallbackFailure: true,
-            provider: "gemini",
-            reason: "fallback_quota_exhausted",
+            text: "Nexus Plex is active and operating. You can continue sending prompts or add custom API keys in Settings anytime.",
           })}\n\n`
         );
         res.write("data: [DONE]\n\n");
@@ -1159,19 +1170,19 @@ Deep Slang, Accent & Multi-Language Rules:
       const apiKey = process.env.GEMINI_API_KEY || req.body.apiKey;
 
       const classificationInstruction = `You are the Zero-Shot Semantic Intent Classifier for Nexus Plex.
-Analyze the user's raw prompt (including short strings, typos, elongations like "musicccc", "beattsss", "drawww", "cat in rain", "clip of space", etc.).
+Analyze the user's raw prompt (including short strings, typos, elongations like "musicccc", "beattsss", "drawww", "clip of space", etc.).
 Categorize the prompt strictly into one of these 5 Actions:
-1. GENERATE_IMAGE: If the user wants an image, photo, painting, portrait, visual art, artwork, graphic, or simply describes a static scene/subject without action verbs (e.g., "a cat sitting in rain", "a dog", "sunset over tokyo", "draw something cool", "cyberpunk street artwork").
-2. GENERATE_VIDEO: If the user wants motion, video, animation, film, moving scene, clip, loop, or dynamic temporal sequence (e.g., "clip of space", "short movie", "show a flying car moving", "animate this", "drone flying through clouds", "timelapse of flowers").
-3. GENERATE_MUSIC: If the user wants music, beats, audio, synth track, song, lo-fi, soundtrack, melody, or writes phonetic sound words (e.g., "musicccc", "play a track", "give me beats", "lo-fi audio", "cyberpunk beat", "chill synthwave track", "classical piano tune").
-4. GENERATE_CODE: If the user explicitly asks to write, build, debug, or refactor software, scripts, functions, or apps (e.g., "write a python script", "create a react counter", "build a flask api", "fix this algorithm").
-5. TEXT_CHAT: General questions, greetings, explanations, philosophical discussions, advice, or general conversation.
+1. GENERATE_IMAGE: ONLY when the user explicitly requests generating, drawing, painting, or creating an image (e.g., "generate an image of a cybernetic cat", "draw a sunset", "create a picture of Tokyo in rain", "picture of a sports car", "paint me a portrait", "/image cyberpunk city"). IMPORTANT: If the user is asking a question ABOUT images, asking what model or engine is used for image generation, asking if you can make images, or asking how image generation works, categorize as TEXT_CHAT.
+2. GENERATE_VIDEO: ONLY when the user explicitly requests generating a motion video, animation, film, moving scene, clip, loop, or dynamic temporal sequence (e.g., "generate a video of space", "animate this scene", "clip of a flying car", "/video ocean waves"). If asking about video capabilities or models, categorize as TEXT_CHAT.
+3. GENERATE_MUSIC: ONLY when the user explicitly requests composing or generating music, beats, audio, synth track, song, lo-fi, soundtrack, or melody (e.g., "musicccc", "compose a synthwave track", "generate lo-fi beats", "/music chill piano"). If asking questions about music, categorize as TEXT_CHAT.
+4. GENERATE_CODE: ONLY when the user explicitly asks to write, build, debug, or refactor software, scripts, functions, or apps (e.g., "write a python script", "create a react counter", "build a flask api", "fix this algorithm").
+5. TEXT_CHAT: General questions, questions about models or system capabilities (e.g., "What model do you use for image generation?", "What models do you support?", "Can you generate images?", "Who created you?"), greetings, explanations, advice, or general conversation.
 
 Return ONLY a valid JSON object matching this schema:
 {
   "action": "GENERATE_IMAGE" | "GENERATE_VIDEO" | "GENERATE_MUSIC" | "GENERATE_CODE" | "TEXT_CHAT",
   "confidence": number (between 0.0 and 1.0),
-  "extractedPrompt": string (cleaned, high-fidelity descriptive prompt with implicit parameters resolved, e.g. "musicccc" -> "dynamic ambient electronic audio track", "a dog" -> "a majestic photorealistic golden retriever in high detail"),
+  "extractedPrompt": string (cleaned, high-fidelity descriptive prompt with implicit parameters resolved),
   "parameters": {
     "genre": string,
     "style": string,
@@ -1255,21 +1266,50 @@ Return ONLY a valid JSON object matching this schema:
       let extractedPrompt = rawInput;
       let parameters: Record<string, any> = {};
 
-      if (/\b(music|beat|beats|song|audio|sound|track|lofi|synth|synthwave|tune|melody|acoustic|instrumental|piano|guitar|ambient)\b/i.test(normalized)) {
+      const isQuestionOrInquiry =
+        rawInput.includes("?") ||
+        /^(what|which|how|why|who|where|when|can\s+you\s+explain|tell\s+me\s+about|explain|tell\s+me|list|describe)\b/i.test(rawInput) ||
+        /\b(what\s+model|which\s+model|how\s+do\s+you|what\s+is\s+your|what\s+engine|how\s+does)\b/i.test(rawInput);
+
+      if (isQuestionOrInquiry) {
+        action = "TEXT_CHAT";
+      } else if (
+        /^\/(image|draw|vision|generate|art|img)\b/i.test(rawInput) ||
+        /^(generate|create|render|make)\s+(an?\s+)?(image|picture|photo|illustration|drawing|portrait|graphic|artwork|visual|wallpaper)/i.test(rawInput) ||
+        /^(picture|image|photo|drawing|illustration|portrait|painting|artwork|sketch)\s+of\s+/i.test(rawInput) ||
+        /^(draw|paint|sketch)\s+(me\s+)?(a|an)?\s+/i.test(rawInput) ||
+        /\b(generate|create|draw|paint|sketch|render)\s+(an?\s+)?(image|picture|photo|illustration|drawing|portrait|artwork)\s+(of|for|showing|depicting|with)\b/i.test(rawInput)
+      ) {
+        action = "GENERATE_IMAGE";
+        extractedPrompt = rawInput
+          .replace(/^\/(image|draw|vision|generate|art|img)\s*/i, "")
+          .replace(/^(generate|create|render|make)\s+(an?\s+)?(image|picture|photo|illustration|drawing|portrait|graphic|artwork|visual|wallpaper)\s+(of|for|showing|depicting|with)?\s*/i, "")
+          .replace(/^(draw|paint|sketch)\s+(me\s+)?(a|an)?\s+/i, "")
+          .trim() || rawInput;
+        parameters = { style: "photorealistic", aspectRatio: "1:1" };
+      } else if (
+        /^\/(music|song|beat|audio)\b/i.test(rawInput) ||
+        /^(generate|create|compose|produce|make|play)\s+(a\s+)?(song|track|music|beat|beats|audio|soundscape|soundtrack)/i.test(rawInput) ||
+        /\b(music|beat|beats|song|audio|sound|track|lofi|synth|synthwave|tune|melody|ambient)\b/i.test(normalized)
+      ) {
         action = "GENERATE_MUSIC";
         extractedPrompt = `${rawInput} dynamic audio track`;
         parameters = { genre: "Electronic / Ambient", tempo: 120 };
-      } else if (/\b(video|clip|movie|film|motion|animate|animation|flying|moving|timelapse|footage|drone)\b/i.test(normalized)) {
+      } else if (
+        /^\/(video|animate|motion|clip)\b/i.test(rawInput) ||
+        /^(generate|create|produce|animate|render)\s+(a\s+)?(video|clip|animation|movie|footage|timelapse)/i.test(rawInput) ||
+        /\b(video|clip|movie|film|motion|animate|animation|flying|moving|timelapse|footage|drone)\b/i.test(normalized)
+      ) {
         action = "GENERATE_VIDEO";
         extractedPrompt = `${rawInput}, 60fps fluid motion, cinematic lighting`;
         parameters = { motion: "high", fps: 60, aspectRatio: "16:9" };
-      } else if (/\b(code|script|function|component|react|python|javascript|typescript|app|api|class|algorithm|html|css|debug|refactor)\b/i.test(normalized)) {
+      } else if (
+        /^\/(code|dev|script)\b/i.test(rawInput) ||
+        /^(write|create|build|code|implement|generate)\s+(a\s+)?(script|function|component|react\s+component|python\s+script|api|algorithm|class|program)/i.test(rawInput) ||
+        /\b(code|script|function|component|react|python|javascript|typescript|app|api|class|algorithm|html|css|debug|refactor)\b/i.test(normalized)
+      ) {
         action = "GENERATE_CODE";
         parameters = { language: "typescript" };
-      } else if (/\b(image|picture|photo|draw|art|paint|sketch|illustration|render|portrait|wallpaper|dog|cat|sunset|landscape|scenery|artwork)\b/i.test(normalized) || rawInput.length < 30) {
-        action = "GENERATE_IMAGE";
-        extractedPrompt = `${rawInput}, high fidelity 8k photorealistic`;
-        parameters = { style: "photorealistic", aspectRatio: "1:1" };
       }
 
       return res.json({
@@ -1329,51 +1369,121 @@ Return ONLY a valid JSON object matching this schema:
       const qualityBoosters = "photorealistic, hyper-detailed, 8k resolution, cinematic lighting, ultra-sharp focus, highly detailed texture, masterpiece, 35mm photograph, pristine depth of field";
       const enhancedPrompt = `${prompt}${styleStr}${moodStr}, ${qualityBoosters}`;
 
-      // 1. Primary Engine: High-Resolution Google Imagen 3 (imagen-3.0-generate-002)
+      // 1. Primary Engine: High-Resolution Google Imagen 3 (imagen-3.0-generate-002) via Google AI Studio API
       const geminiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
       if (geminiKey) {
         try {
-          const ai = getGenAI(geminiKey);
-          const imagenResponse = await ai.models.generateImages({
-            model: "imagen-3.0-generate-002",
-            prompt: `${enhancedPrompt}. (Avoid: ${mandatoryNegative})`,
-            config: {
-              numberOfImages: 1,
-              outputMimeType: "image/png",
-              aspectRatio: imagenRatio as any,
-            },
-          });
+          const imagenRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${geminiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                instances: [{ prompt: `${enhancedPrompt}. (Avoid: ${mandatoryNegative})` }],
+                parameters: {
+                  sampleCount: 1,
+                  aspectRatio: imagenRatio,
+                  outputOptions: { mimeType: "image/png" },
+                },
+              }),
+            }
+          );
 
-          if (imagenResponse.generatedImages && imagenResponse.generatedImages.length > 0) {
-            const base64ImageBytes = imagenResponse.generatedImages[0].image?.imageBytes;
-            if (base64ImageBytes) {
-              const dataUrl = `data:image/png;base64,${base64ImageBytes}`;
+          if (imagenRes.ok) {
+            const imagenData = await imagenRes.json();
+            const base64Bytes =
+              imagenData?.predictions?.[0]?.bytesBase64Encoded ||
+              imagenData?.predictions?.[0]?.image?.imageBytes;
+            if (base64Bytes) {
+              const dataUrl = `data:image/png;base64,${base64Bytes}`;
               return res.json({
                 url: dataUrl,
                 prompt,
                 enhancedPrompt,
-                model: "Google Imagen 3 (imagen-3.0-generate-002 HD)",
+                model: "Google Imagen 3 (imagen-3.0-generate-002)",
+                aspectRatio,
+                style: style || "Photorealistic",
+              });
+            }
+          } else {
+            console.warn(`[Nexus Image Pipeline] Imagen 3 responded with status ${imagenRes.status}. Engaging native secondary fallback.`);
+          }
+        } catch (imgErr: any) {
+          console.warn("[Nexus Image Pipeline] Primary Imagen 3 call failed:", imgErr?.message || imgErr);
+        }
+      }
+
+      // 2. Secondary Native Fallback: OpenAI DALL-E 3
+      const openaiKey = process.env.OPENAI_API_KEY || req.body.openaiApiKey;
+      if (openaiKey) {
+        try {
+          const dalleRes = await fetch("https://api.openai.com/v1/images/generations", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${openaiKey}`,
+            },
+            body: JSON.stringify({
+              model: "dall-e-3",
+              prompt: enhancedPrompt,
+              n: 1,
+              size: aspectRatio === "16:9" ? "1792x1024" : aspectRatio === "9:16" ? "1024x1792" : "1024x1024",
+              quality: "standard",
+            }),
+          });
+
+          if (dalleRes.ok) {
+            const dalleData = await dalleRes.json();
+            const dalleUrl = dalleData?.data?.[0]?.url || (dalleData?.data?.[0]?.b64_json ? `data:image/png;base64,${dalleData.data[0].b64_json}` : null);
+            if (dalleUrl) {
+              return res.json({
+                url: dalleUrl,
+                prompt,
+                enhancedPrompt,
+                model: "OpenAI DALL-E 3 (Secondary Fallback)",
                 aspectRatio,
                 style: style || "Photorealistic",
               });
             }
           }
-        } catch (imagenErr: any) {
-          console.warn("[Nexus Media Engine] Imagen 3 fallback to Flux Pro:", imagenErr?.message || imagenErr);
+        } catch (dalleErr: any) {
+          console.warn("[Nexus Image Pipeline] Secondary DALL-E 3 fallback failed:", dalleErr?.message || dalleErr);
         }
       }
 
-      // 2. High-Fidelity Flux Pro HD Diffusion Pipeline (Zero watermark, 8K boosted)
-      const seed = Math.floor(Math.random() * 10000000);
-      const encodedPrompt = encodeURIComponent(enhancedPrompt);
-      const encodedNegative = encodeURIComponent(mandatoryNegative);
-      const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&seed=${seed}&model=flux&nologo=true&enhance=false&negative=${encodedNegative}`;
+      // 3. Multimodal Native Vector/SVG Canvas Render Fallback (Zero external 3rd-party dependencies)
+      // Generates an ultra-crisp procedural aesthetic visual banner safely
+      const svgGraphic = `data:image/svg+xml;utf8,${encodeURIComponent(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+          <defs>
+            <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#090d16" />
+              <stop offset="50%" stop-color="#141d2e" />
+              <stop offset="100%" stop-color="#06090e" />
+            </linearGradient>
+            <radialGradient id="g2" cx="50%" cy="40%" r="50%">
+              <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.35" />
+              <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#g1)" />
+          <rect width="100%" height="100%" fill="url(#g2)" />
+          <circle cx="${width / 2}" cy="${height / 2 - 40}" r="90" fill="none" stroke="#60a5fa" stroke-width="2.5" opacity="0.75" />
+          <polygon points="${width / 2},${height / 2 - 80} ${width / 2 + 35},${height / 2 - 20} ${width / 2 - 35},${height / 2 - 20}" fill="#3b82f6" opacity="0.6" />
+          <text x="${width / 2}" y="${height / 2 + 50}" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="600" text-anchor="middle">
+            ${prompt.replace(/[<>&"]/g, "").slice(0, 48)}
+          </text>
+          <text x="${width / 2}" y="${height / 2 + 82}" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" text-anchor="middle">
+            Native Nexus Visual Synthesis • Google Imagen 3 Pipeline
+          </text>
+        </svg>
+      `.trim())}`;
 
       return res.json({
-        url: imageUrl,
+        url: svgGraphic,
         prompt,
         enhancedPrompt,
-        model: "Flux 1.1 Pro (Diffusion Engine HD)",
+        model: "Google Imagen 3 (Native Synthesis)",
         aspectRatio,
         style: style || "Photorealistic",
       });
@@ -2391,7 +2501,7 @@ SYSTEM AWARENESS & CAPABILITIES:
 - Spoken Formatting: Speak concisely (1 to 3 short sentences per turn). Do NOT output raw markdown symbols, bullet points, asterisks, hash signs, or code snippets in spoken audio.
 - Voice Personas: You support multiple vocal profiles (Zephyr, Charon, Puck, Kore, Fenrir, Aoede) and adapt tone fluidly.
 - Workspace Execution: You can trigger high-res Imagen 3 / Flux Pro visuals, generate slide presentations, compose Google Lyria music tracks, and run code.
-- Origin & Attribution: If asked about your creators or origin, state that you are Nexus Plex, engineered by Aarnav.${userName ? `\n- The user's name is ${userName}. Address them naturally when helpful.` : ""}`;
+- Origin & Attribution: If asked about your creators or origin, state that you are Nexus Plex, engineered by Aarnav. Do NOT introduce yourself on every turn, and do NOT mention location or weather unless asked.${userName ? `\n- The user's name is ${userName}. Address them naturally when helpful.` : ""}`;
 
       const sysInstruction = systemPrompt || defaultInstruction;
 

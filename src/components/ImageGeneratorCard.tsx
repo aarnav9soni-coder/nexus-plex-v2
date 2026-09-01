@@ -35,10 +35,13 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
   const [showFull, setShowFull] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
+  const [triedFallback, setTriedFallback] = useState(false);
+
   useEffect(() => {
     setCurrentUrl(initialImageUrl);
     setIsLoading(true);
     setHasError(false);
+    setTriedFallback(false);
   }, [initialImageUrl]);
 
   const handleCopyPrompt = () => {
@@ -181,13 +184,22 @@ export const ImageGeneratorCard: React.FC<ImageGeneratorCardProps> = ({
             alt={prompt || "Generated AI visual"}
             loading="eager"
             decoding="async"
+            referrerPolicy="no-referrer"
             onLoad={() => {
               setIsLoading(false);
               setHasError(false);
             }}
             onError={() => {
-              setIsLoading(false);
-              setHasError(true);
+              if (!triedFallback && prompt) {
+                setTriedFallback(true);
+                const seed = Math.floor(Math.random() * 10000000);
+                const fallbackUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.trim())}?nologo=true&seed=${seed}`;
+                setCurrentUrl(fallbackUrl);
+                setIsLoading(true);
+              } else {
+                setIsLoading(false);
+                setHasError(true);
+              }
             }}
             className={`w-full max-h-[600px] object-contain rounded-xl transition-all duration-300 shadow-lg ${
               isLoading || hasError

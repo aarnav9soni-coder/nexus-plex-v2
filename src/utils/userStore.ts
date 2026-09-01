@@ -18,7 +18,7 @@ export interface UserProfile {
   avatar?: string;
   token?: string;
   isGuest?: boolean;
-  authProvider?: "apple" | "github" | "email" | "local" | "guest" | "google";
+  authProvider?: "google" | "email" | "local" | "guest";
   notificationsEnabled?: boolean;
   createdAt?: string;
   geminiApiKey?: string;

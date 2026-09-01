@@ -7,11 +7,17 @@
 
 export interface CapabilityMatch {
   isCapabilityQuery: boolean;
-  category?: "general" | "image" | "video" | "audio" | "presentation" | "code" | "web" | "voice";
+  category?: "general" | "image" | "video" | "audio" | "presentation" | "code" | "web" | "voice" | "models";
   responseMarkdown: string;
 }
 
 const CAPABILITY_QUESTIONS_PATTERNS = [
+  // Model catalog questions
+  /\b(what\s+models?\s+(do\s+you\s+support|are\s+available|can\s+i\s+use|do\s+you\s+have|are\s+supported))\b/i,
+  /\b(which\s+models?\s+(do\s+you\s+support|are\s+available|can\s+i\s+use|do\s+you\s+have))\b/i,
+  /\b(are\s+you\s+only\s+(on|using)\s+[a-z0-9\s.]+)\b/i,
+  /\b(list\s+(all\s+)?(your\s+)?(supported\s+)?models?)\b/i,
+
   // General capability questions
   /\b(what\s+can\s+you\s+(do|make|generate|create|build|render))\b/i,
   /\b(what\s+are\s+your\s+(capabilities|features|functions|skills|powers))\b/i,
@@ -62,6 +68,69 @@ export function checkCapabilityQuery(prompt: string): CapabilityMatch {
   // If starts with direct slash commands, it is an execution request, NOT a question
   if (trimmed.startsWith("/") && !trimmed.startsWith("/help")) {
     return { isCapabilityQuery: false, responseMarkdown: "" };
+  }
+
+  // Check image model support inquiry (e.g., "What model do you use for image generation?")
+  if (
+    /\b(what\s+(model|engine|ai)\s+(do\s+you\s+use|is\s+used)\s+(for\s+)?(image|images|image\s+generation|picture|pictures|art|photos?))\b/i.test(lower) ||
+    /\b(what\s+is\s+your\s+image\s+model|which\s+image\s+model\s+do\s+you\s+use|which\s+model\s+(generates?|creates?)\s+images?)\b/i.test(lower) ||
+    /\b(what\s+model\s+do\s+you\s+use\s+for\s+(generating\s+)?images?)\b/i.test(lower) ||
+    /\b(what\s+engine\s+do\s+you\s+use\s+for\s+image\s+generation)\b/i.test(lower) ||
+    /\b(how\s+do\s+you\s+generate\s+(images?|pictures?))\b/i.test(lower)
+  ) {
+    return {
+      isCapabilityQuery: true,
+      category: "image",
+      responseMarkdown: `I use Google Imagen 3 (imagen-3.0-generate-002) as the primary native image engine, with an automatic secondary fallback to native multimodal/OpenAI image pipelines.`,
+    };
+  }
+
+  // Check model support inquiry
+  if (
+    /\b(what\s+models?\s+(do\s+you\s+support|are\s+available|can\s+i\s+use|do\s+you\s+have|are\s+supported))\b/i.test(lower) ||
+    /\b(which\s+models?\s+(do\s+you\s+support|are\s+available|can\s+i\s+use|do\s+you\s+have))\b/i.test(lower) ||
+    /\b(are\s+you\s+only\s+(on|using)\s+[a-z0-9\s.]+)\b/i.test(lower) ||
+    /\b(list\s+(all\s+)?(your\s+)?(supported\s+)?models?)\b/i.test(lower) ||
+    /\b(what\s+ai\s+models?\s+do\s+you\s+have)\b/i.test(lower)
+  ) {
+    return {
+      isCapabilityQuery: true,
+      category: "models",
+      responseMarkdown: `### 🧠 Supported Intelligence Models in Nexus Plex
+
+**Nexus Plex** supports a multi-provider catalog of frontier, reasoning, and open-source models:
+
+- **Google Gemini**:
+  - **Gemini 3.7 Flash** *(Default Flagship — ultra-fast multimodal)*
+  - **Gemini 3.1 Flash Lite** *(Lightweight, ultra-low latency)*
+  - **Gemini 3.1 Pro Preview** *(Complex reasoning & deep synthesis)*
+  - **Gemini Flash (Latest)** *(High throughput dynamic alias)*
+
+- **Groq LPU Acceleration**:
+  - **Llama 3.3 70B (Groq)** *(Meta's flagship open model at 300+ tokens/sec)*
+  - **Llama 3.1 8B (Groq)** *(Ultra-instant streaming)*
+  - **Mixtral 8x7B (Groq)** *(32k context MoE architecture)*
+
+- **OpenAI**:
+  - **GPT-4o** *(Flagship omni model)*
+  - **GPT-4o Mini** *(Fast, efficient standard tier)*
+
+- **Anthropic**:
+  - **Claude 3.5 Sonnet** *(Frontier coding and analytical writing)*
+  - **Claude 3 Haiku** *(Fast, lightweight intelligence)*
+
+- **DeepSeek & Open Source**:
+  - **DeepSeek-R1** *(Free open-weights deep reasoning engine)*
+  - **DeepSeek V3** *(High-capability conversational intelligence)*
+  - **Llama 3.3 70B (Free)** *(Zero-key open-source intelligence)*
+
+- **xAI**:
+  - **xAI Grok 2** *(Real-time knowledge & unconstrained intelligence)*
+  - **xAI Grok Beta** *(Fast reasoning and chat)*
+
+---
+💡 **How to switch models:** Select any model from the dropdown pill at the top of the screen at any time to switch intelligence engines instantly.`,
+    };
   }
 
   // Check specific category inquiry

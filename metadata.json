@@ -1,6 +1,6 @@
 {
   "name": "plex",
-  "description": "Nexus Plex AI Assistant with multi-provider BYOK routing, Apple, GitHub, and Magic Link authentication, and live voice dictation",
+  "description": "Nexus Plex AI Assistant with multi-provider BYOK routing, Google Sign-In and Magic Link authentication, native Imagen 3 generation, and live voice dictation",
   "requestFramePermissions": [
     "microphone",
     "camera",
