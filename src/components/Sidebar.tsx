@@ -2,10 +2,8 @@ import React, { useState, useEffect } from "react";
 import {
   Plus,
   MessageSquare,
-  Settings,
   Trash2,
   ChevronLeft,
-  ChevronRight,
   Search,
   X,
   PanelLeft,
@@ -135,20 +133,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={onToggleOpen}
                 className="min-w-[44px] min-h-[44px] p-2 rounded-xl transition-colors hover:bg-slate-800/40 text-slate-400 hover:text-white flex items-center justify-center touch-manipulation"
-                title="Collapse Drawer"
+                title="Collapse Sidebar"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onToggleOpen}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-[#06B6D4]/10 border border-[#06B6D4]/30 hover:bg-[#06B6D4]/20 flex items-center justify-center transition-all shadow-sm text-[#06B6D4] touch-manipulation"
-              title="Expand Drawer"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
+            <div className="w-10 h-10 flex items-center justify-center text-[#06B6D4]">
+              <PanelLeft className="w-5 h-5" />
+            </div>
           )}
         </div>
 
@@ -325,37 +318,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Minimal Bottom Drawer Footer (Clear History & Universal Settings) */}
-        <div className={`p-3 border-t shrink-0 ${!isOpen ? "flex flex-col items-center gap-2" : "flex items-center justify-between"}`} style={{ borderColor: "var(--app-border)" }}>
+        {/* Minimal Bottom Drawer Footer (Clear History) */}
+        <div className={`p-3 border-t shrink-0 ${!isOpen ? "flex flex-col items-center justify-center" : "flex items-center justify-between"}`} style={{ borderColor: "var(--app-border)" }}>
           {isOpen ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsClearModalOpen(true)}
-                className="text-xs text-rose-400/80 hover:text-rose-300 flex items-center gap-1.5 transition-colors font-medium min-h-[44px] px-2 py-1.5 rounded-xl hover:bg-rose-950/20 touch-manipulation"
-                title="Clear all conversation history"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Clear History</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => (onOpenSettings ? onOpenSettings() : null)}
-                className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors flex items-center justify-center touch-manipulation"
-                title="Workspace Settings"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setIsClearModalOpen(true)}
+              className="text-xs text-rose-400/80 hover:text-rose-300 flex items-center gap-1.5 transition-colors font-medium min-h-[44px] w-full px-2.5 py-1.5 rounded-xl hover:bg-rose-950/20 touch-manipulation"
+              title="Clear all conversation history"
+            >
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              <span>Clear History</span>
+            </button>
           ) : (
             <button
               type="button"
-              onClick={() => (onOpenSettings ? onOpenSettings() : null)}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors border border-slate-800/50 touch-manipulation"
-              title="Workspace Settings"
+              onClick={() => setIsClearModalOpen(true)}
+              className="w-11 h-11 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-rose-400/80 hover:text-rose-300 hover:bg-rose-950/20 transition-colors border border-slate-800/50 touch-manipulation"
+              title="Clear all conversation history"
             >
-              <Settings className="w-4 h-4" />
+              <Trash2 className="w-4 h-4 text-rose-400" />
             </button>
           )}
         </div>

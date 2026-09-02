@@ -79,16 +79,18 @@ export const Header: React.FC<HeaderProps> = ({
     >
       {/* Responsive Wrapper for Brand & Navigation */}
       <div className="flex items-center justify-between w-full gap-1.5 sm:gap-3 min-w-0">
-        {/* Left: Hamburger Navigation Toggle + App Title / Logo */}
+        {/* Left: Hamburger Navigation Toggle (Rendered only when sidebar is closed) + App Title / Logo */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            className="min-w-[40px] min-h-[40px] p-2 rounded-xl transition-colors hover:bg-slate-800/40 text-slate-400 hover:text-white flex items-center justify-center touch-manipulation cursor-pointer shrink-0"
-            title="Toggle Sidebar Menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          {!isSidebarOpen && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="min-w-[40px] min-h-[40px] p-2 rounded-xl transition-colors hover:bg-slate-800/40 text-slate-400 hover:text-white flex items-center justify-center touch-manipulation cursor-pointer shrink-0"
+              title="Open Sidebar"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          )}
 
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center shadow-md shadow-cyan-500/20 shrink-0">
@@ -141,18 +143,20 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Controls: Desktop (Theme + Settings + Profile) | Mobile (<640px) Overflow Menu (...) */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {/* Desktop Only Buttons: Theme Switcher & Settings */}
+          {/* Desktop Only Controls: Theme Switcher (Settings is cleanly accessed inside the user profile dropdown) */}
           <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeSwitcher align="right" />
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="min-w-[38px] min-h-[38px] p-2 rounded-xl border transition-all flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/60 border-slate-700/50 touch-manipulation cursor-pointer shadow-sm shrink-0"
-              title="Settings & Key Manager"
-            >
-              <Settings className="w-4 h-4 text-slate-300 hover:text-cyan-400 transition-colors" />
-            </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="min-w-[38px] min-h-[38px] p-2 rounded-xl border transition-all flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/60 border-slate-700/50 touch-manipulation cursor-pointer shadow-sm shrink-0"
+                title="Settings & Key Manager"
+              >
+                <Settings className="w-4 h-4 text-slate-300 hover:text-cyan-400 transition-colors" />
+              </button>
+            )}
           </div>
 
           {/* Desktop User Profile Avatar */}

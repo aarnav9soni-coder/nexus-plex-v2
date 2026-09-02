@@ -44,10 +44,11 @@ export const DisplayNameModal: React.FC<DisplayNameModalProps> = ({
     if (e) e.preventDefault();
     setNameError("");
 
-    const validation = validateAndSanitizeDisplayName(displayName);
+    const fallbackAccountName = user?.name || user?.email?.split("@")[0] || "Creator";
+    const validation = validateAndSanitizeDisplayName(displayName, fallbackAccountName);
     if (!validation.isValid) {
-      setNameError(validation.errorMessage || "Please enter a valid display name.");
-      showError(validation.errorMessage || "Please enter a valid display name.");
+      setNameError(validation.errorMessage || "Please enter a appropriate name.");
+      showError(validation.errorMessage || "Please enter a appropriate name.");
       return;
     }
 
@@ -134,7 +135,7 @@ export const DisplayNameModal: React.FC<DisplayNameModalProps> = ({
                   if (nameError) setNameError("");
                 }}
                 placeholder="e.g. Alex, Sarah, Dev"
-                maxLength={32}
+                maxLength={25}
                 className="w-full bg-[#111726] border border-[#1e2638] focus:border-cyan-400 rounded-2xl px-4 py-3 text-sm text-white placeholder-slate-500 font-medium focus:outline-none transition-colors"
               />
               <UserCheck className="w-4 h-4 text-cyan-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />

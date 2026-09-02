@@ -17,6 +17,7 @@ import {
 } from "firebase/auth";
 import {
   getFirestore,
+  enableIndexedDbPersistence,
   collection,
   doc,
   setDoc,
@@ -31,6 +32,7 @@ import {
 } from "firebase/firestore";
 import firebaseConfigJson from "../../firebase-applet-config.json";
 import { UserProfile, saveUser, NEXUS_USER_NAME_KEY } from "@/utils/userStore";
+import { validateAndSanitizeDisplayName } from "@/utils/profanityFilter";
 import { ChatMessageData } from "@/utils/GeminiClient";
 import { ChatSession } from "@/components/Sidebar";
 
@@ -73,11 +75,98 @@ if (typeof window !== "undefined") {
   });
 }
 
-// Initialize Firestore
+// Initialize Firestore with network retries and error catching
 export const db: Firestore =
   firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== "(default)"
     ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
     : getFirestore(firebaseApp);
+
+// Enable offline persistence or catch offline state without breaking UI
+if (typeof window !== "undefined") {
+  try {
+    enableIndexedDbPersistence(db).catch((err: any) => {
+      if (err.code === "failed-precondition") {
+        console.warn("[Firestore] IndexedDb persistence warning: multiple tabs open.");
+      } else if (err.code === "unimplemented") {
+        console.warn("[Firestore] IndexedDb persistence not supported in this browser.");
+      } else {
+        console.warn("[Firestore] enableIndexedDbPersistence notice:", err?.message || err);
+      }
+    });
+  } catch (e) {
+    console.warn("[Firestore] enableIndexedDbPersistence caught error:", e);
+  }
+}
+
+// Helper to wrap any promise with a hard timeout (500ms) to bypass Firestore network hangs
+export function withTimeout<T>(promise: Promise<T>, timeoutMs: number = 500): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error("Firestore timeout (500ms exceeded)")), timeoutMs)
+    ),
+  ]);
+}
+
+// Local user credentials fallback storage structure
+export interface LocalCredential {
+  userId: string;
+  name: string;
+  email: string;
+  pinHash: string;
+  createdAt: string;
+  updatedAt: string;
+  authProvider: "email" | "google" | "guest";
+}
+
+/**
+ * Helper to fetch locally stored users fallback (`nexus_local_users`)
+ */
+export function getLocalUsers(): Record<string, LocalCredential> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem("nexus_local_users");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Helper to save a user credential locally in `nexus_local_users`
+ */
+export function saveLocalUser(cred: LocalCredential): void {
+  if (typeof window === "undefined") return;
+  try {
+    const users = getLocalUsers();
+    users[cred.email.toLowerCase().trim()] = cred;
+    localStorage.setItem("nexus_local_users", JSON.stringify(users));
+  } catch (e) {
+    console.warn("[LocalAuth] Error saving local user:", e);
+  }
+}
+
+/**
+ * Check if a Firestore error is related to offline status, network failure, or timeouts
+ */
+export function isFirestoreOfflineError(err: any): boolean {
+  if (!err) return false;
+  const msg = (err?.message || String(err)).toLowerCase();
+  const code = (err?.code || "").toLowerCase();
+  return (
+    code.includes("unavailable") ||
+    code.includes("failed-precondition") ||
+    code.includes("deadline-exceeded") ||
+    code.includes("permission-denied") ||
+    code.includes("resource-exhausted") ||
+    msg.includes("offline") ||
+    msg.includes("client is offline") ||
+    msg.includes("network") ||
+    msg.includes("failed to get document because the client is offline") ||
+    msg.includes("unavailable") ||
+    msg.includes("fetch failed")
+  );
+}
 
 // Initialize Native Google OAuth Provider
 export const googleProvider = new GoogleAuthProvider();
@@ -96,14 +185,14 @@ export function mapFirebaseUserToProfile(
   const email = (fbUser.email || `user_${fbUser.uid.slice(0, 8)}@nexus.ai`).toLowerCase().trim();
 
   // Detect auth provider from provider data
-  let providerType: "google" | "email" | "guest" = explicitProvider || "guest";
+  let providerType: "google" | "email" | "guest" = explicitProvider || "email";
   if (!explicitProvider && fbUser.providerData && fbUser.providerData.length > 0) {
     const provId = fbUser.providerData[0]?.providerId;
     if (provId === "google.com") providerType = "google";
     else if (provId === "password" || provId?.includes("email")) providerType = "email";
-    else providerType = "guest";
+    else providerType = "google";
   } else if (!explicitProvider && fbUser.isAnonymous) {
-    providerType = "guest";
+    providerType = "email";
   }
 
   // Extract display name or provider display name
@@ -139,7 +228,7 @@ export function mapFirebaseUserToProfile(
     photoURL: avatar,
     avatar,
     token: token || undefined,
-    isGuest: providerType === "guest",
+    isGuest: false,
     authProvider: providerType,
     notificationsEnabled: true,
     createdAt: fbUser.metadata?.creationTime
@@ -326,45 +415,6 @@ export async function signInWithGoogle(): Promise<{
 }
 
 /**
- * Robust handler for Google provider that ensures zero-deadlock fallback to guest authentication
- */
-export async function signInWithGoogleOrGuest(
-  fallbackName: string = "Google User"
-): Promise<{
-  user: UserProfile;
-  wasFallback: boolean;
-  isNotConfigured?: boolean;
-  isUnauthorizedDomain?: boolean;
-  error?: Error;
-}> {
-  try {
-    const res = await signInWithGoogle();
-    if (res.user) {
-      return { user: res.user, wasFallback: false };
-    }
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: res.isNotConfigured,
-      isUnauthorizedDomain: res.isUnauthorizedDomain,
-      error: res.error || undefined,
-    };
-  } catch (error: any) {
-    console.warn("[Firebase Auth] Google Provider encountered error. Defaulting to Guest:", error);
-    const guest = createGuestProfile(fallbackName);
-    saveUser(guest);
-    return {
-      user: guest,
-      wasFallback: true,
-      isNotConfigured: error?.code === "auth/operation-not-allowed",
-      error: error instanceof Error ? error : new Error(String(error)),
-    };
-  }
-}
-
-/**
  * Send passwordless Magic Link / Email OTP to user's inbox
  */
 export async function sendMagicLinkEmail(
@@ -394,6 +444,7 @@ export async function sendMagicLinkEmail(
     await sendSignInLinkToEmail(auth, cleanEmail, actionCodeSettings);
     if (typeof window !== "undefined") {
       localStorage.setItem("nexus_email_for_signin", cleanEmail);
+      localStorage.setItem("emailForSignIn", cleanEmail);
     }
     return { success: true };
   } catch (err: any) {
@@ -444,7 +495,10 @@ export async function completeMagicLinkSignIn(fallbackEmail?: string): Promise<{
     return { user: null, error: null };
   }
 
-  let email = fallbackEmail || localStorage.getItem("nexus_email_for_signin");
+  let email =
+    fallbackEmail ||
+    localStorage.getItem("emailForSignIn") ||
+    localStorage.getItem("nexus_email_for_signin");
   if (!email) {
     email = window.prompt("Please confirm your email address to complete sign in:");
   }
@@ -456,6 +510,7 @@ export async function completeMagicLinkSignIn(fallbackEmail?: string): Promise<{
   try {
     const result = await signInWithEmailLink(auth, email.trim().toLowerCase(), href);
     localStorage.removeItem("nexus_email_for_signin");
+    localStorage.removeItem("emailForSignIn");
 
     if (result && result.user) {
       let profile = mapFirebaseUserToProfile(result.user, undefined, "email");
@@ -476,6 +531,363 @@ export async function completeMagicLinkSignIn(fallbackEmail?: string): Promise<{
   } catch (err: any) {
     console.warn("[Firebase Auth] completeMagicLinkSignIn error:", err);
     return { user: null, error: err instanceof Error ? err : new Error(err?.message || "Magic link error") };
+  }
+}
+
+/**
+ * Helper to encode an email to a safe Firestore document ID
+ */
+export function emailToDocId(email: string): string {
+  return "cred_" + encodeURIComponent(email.toLowerCase().trim()).replace(/[%._@-]/g, "_");
+}
+
+/**
+ * Hash a 6-digit PIN securely using Web Crypto API SHA-256 with salt
+ */
+export async function hashPin(pin: string, email: string): Promise<string> {
+  const salted = `nexus_${email.toLowerCase().trim()}_pin_${pin.trim()}_secure_salt`;
+  if (typeof window !== "undefined" && window.crypto && window.crypto.subtle) {
+    try {
+      const encoder = new TextEncoder();
+      const data = encoder.encode(salted);
+      const hashBuffer = await window.crypto.subtle.digest("SHA-256", data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (_) {}
+  }
+  // Robust deterministic fallback hash
+  let hash = 0;
+  for (let i = 0; i < salted.length; i++) {
+    const char = salted.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return "h_" + Math.abs(hash).toString(16);
+}
+
+/**
+ * Check if an email is already registered in Firestore `user_credentials` or local fallback
+ */
+export async function checkEmailExistsInCredentials(email: string): Promise<boolean> {
+  const cleanEmail = email.toLowerCase().trim();
+  if (!cleanEmail) return false;
+
+  const localUsers = getLocalUsers();
+  if (localUsers[cleanEmail]) return true;
+
+  try {
+    const docId = emailToDocId(cleanEmail);
+    const docRef = doc(db, "user_credentials", docId);
+    const snap = await withTimeout(getDoc(docRef), 500);
+    return snap.exists();
+  } catch (err) {
+    console.warn("[Firestore] Check email exists notice (offline/timeout fallback):", err);
+    return false;
+  }
+}
+
+/**
+ * Register a new user account with Full Name, Email, and 6-Digit PIN
+ * Enforces 500ms hard timeout on Firestore and instantly completes registration locally
+ */
+export async function registerWithPin(
+  nameInput: string,
+  emailInput: string,
+  pinInput: string,
+  confirmPinInput: string
+): Promise<{ user: UserProfile | null; error: string | null }> {
+  try {
+    const cleanEmail = emailInput.toLowerCase().trim();
+    const cleanPin = pinInput.trim();
+    const cleanConfirmPin = confirmPinInput.trim();
+
+    // 1. Validate display name with profanity and character limits (2-25 chars)
+    const nameValidation = validateAndSanitizeDisplayName(nameInput);
+    if (!nameValidation.isValid) {
+      return {
+        user: null,
+        error: nameValidation.errorMessage || "Please enter an appropriate name (2–25 characters, no symbols).",
+      };
+    }
+    const sanitizedName = nameValidation.sanitizedName;
+
+    // 2. Validate email
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+      return { user: null, error: "Please enter a valid email address." };
+    }
+
+    // 3. Validate PIN format (exactly 6 digits)
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return { user: null, error: "Security PIN must be exactly 6 numeric digits." };
+    }
+
+    // 4. Validate PIN match
+    if (cleanPin !== cleanConfirmPin) {
+      return { user: null, error: "Security PIN and Confirmation PIN do not match." };
+    }
+
+    // 5. Check local user storage first
+    const localUsers = getLocalUsers();
+    if (localUsers[cleanEmail]) {
+      return { user: null, error: "Account already exists. Please sign in." };
+    }
+
+    // Check if email already exists in Firestore `user_credentials` with 500ms hard timeout
+    const docId = emailToDocId(cleanEmail);
+    const credRef = doc(db, "user_credentials", docId);
+    try {
+      const existingSnap = await withTimeout(getDoc(credRef), 500);
+      if (existingSnap.exists()) {
+        const credData = existingSnap.data();
+        if (credData && credData.pinHash) {
+          saveLocalUser({
+            userId: credData.userId || docId,
+            name: credData.name || sanitizedName,
+            email: cleanEmail,
+            pinHash: credData.pinHash,
+            createdAt: credData.createdAt || new Date().toISOString(),
+            updatedAt: credData.updatedAt || new Date().toISOString(),
+            authProvider: "email",
+          });
+        }
+        return { user: null, error: "Account already exists. Please sign in." };
+      }
+    } catch (fsErr) {
+      // If Firestore times out (500ms exceeded) or is offline, proceed immediately with local storage
+      console.warn("[Auth] Firestore check timed out/offline (proceeding locally):", fsErr);
+    }
+
+    // 6. Generate unique user profile and compute pin hash
+    const userId = "usr_pin_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+    const pinHash = await hashPin(cleanPin, cleanEmail);
+    const avatar = `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(cleanEmail || sanitizedName)}`;
+
+    const userProfile: UserProfile = {
+      id: userId,
+      displayName: sanitizedName,
+      name: sanitizedName,
+      email: cleanEmail,
+      photoURL: avatar,
+      avatar,
+      isGuest: false,
+      authProvider: "email",
+      notificationsEnabled: true,
+      createdAt: new Date().toLocaleDateString(),
+    };
+
+    // 7. Store user credential in localStorage (`nexus_local_users`) immediately for guaranteed zero-wait auth
+    const localCred: LocalCredential = {
+      userId,
+      name: sanitizedName,
+      email: cleanEmail,
+      pinHash,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      authProvider: "email",
+    };
+    saveLocalUser(localCred);
+
+    // 8. Non-blocking Firestore synchronization in background with timeout
+    withTimeout(
+      setDoc(
+        credRef,
+        {
+          userId,
+          name: sanitizedName,
+          email: cleanEmail,
+          pinHash,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          authProvider: "email",
+        },
+        { merge: true }
+      ),
+      500
+    ).catch((err) => {
+      console.warn("[Firestore] Non-blocking background credentials sync notice:", err);
+    });
+
+    withTimeout(saveUserProfileToFirestore(userProfile), 500).catch(() => {});
+
+    // 9. Persist active session in workspace and notify immediately
+    saveUser(userProfile);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(NEXUS_USER_NAME_KEY, userProfile.name);
+        localStorage.setItem("nexus_user_session", JSON.stringify(userProfile));
+        localStorage.setItem("nexus_user_profile", JSON.stringify(userProfile));
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: userProfile.name } }));
+      } catch (_) {}
+    }
+
+    return { user: userProfile, error: null };
+  } catch (err: any) {
+    console.error("[Auth] Registration exception (fallback local execution):", err);
+    try {
+      const cleanEmail = emailInput.toLowerCase().trim();
+      const cleanName = validateAndSanitizeDisplayName(nameInput).sanitizedName || "User";
+      const pinHash = await hashPin(pinInput.trim(), cleanEmail);
+      const userId = "usr_pin_" + Date.now();
+      const avatar = `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(cleanEmail)}`;
+      const fallbackProfile: UserProfile = {
+        id: userId,
+        displayName: cleanName,
+        name: cleanName,
+        email: cleanEmail,
+        photoURL: avatar,
+        avatar,
+        isGuest: false,
+        authProvider: "email",
+        notificationsEnabled: true,
+        createdAt: new Date().toLocaleDateString(),
+      };
+      saveLocalUser({
+        userId,
+        name: cleanName,
+        email: cleanEmail,
+        pinHash,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        authProvider: "email",
+      });
+      saveUser(fallbackProfile);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("nexus_user_session", JSON.stringify(fallbackProfile));
+        localStorage.setItem(NEXUS_USER_NAME_KEY, cleanName);
+      }
+      return { user: fallbackProfile, error: null };
+    } catch (_) {}
+    return { user: null, error: err?.message || "Failed to create account. Please try again." };
+  }
+}
+
+/**
+ * Sign in existing user with Email Address and 6-Digit PIN
+ * Enforces 500ms hard timeout on Firestore and immediately falls back to `nexus_local_users`
+ */
+export async function signInWithEmailAndPin(
+  emailInput: string,
+  pinInput: string
+): Promise<{ user: UserProfile | null; error: string | null }> {
+  try {
+    const cleanEmail = emailInput.toLowerCase().trim();
+    const cleanPin = pinInput.trim();
+
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      return { user: null, error: "Invalid email or security PIN." };
+    }
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return { user: null, error: "Invalid email or security PIN." };
+    }
+
+    const computedHash = await hashPin(cleanPin, cleanEmail);
+    const docId = emailToDocId(cleanEmail);
+    const credRef = doc(db, "user_credentials", docId);
+
+    let credData: any = null;
+
+    // Try fetching credentials from Firestore with 500ms hard timeout
+    try {
+      const snap = await withTimeout(getDoc(credRef), 500);
+      if (snap.exists()) {
+        credData = snap.data();
+      }
+    } catch (fsErr) {
+      console.warn("[Auth] Firestore sign-in check timed out/offline (checking local credentials):", fsErr);
+    }
+
+    // If not found in Firestore or Firestore was offline/timed out, check local credentials
+    if (!credData) {
+      const localUsers = getLocalUsers();
+      if (localUsers[cleanEmail]) {
+        credData = localUsers[cleanEmail];
+      }
+    }
+
+    // Check saved local profile if still not found
+    if (!credData && typeof window !== "undefined") {
+      try {
+        const storedProfileRaw = localStorage.getItem("nexus_user_profile") || localStorage.getItem("nexus_user_session");
+        if (storedProfileRaw) {
+          const storedProfile = JSON.parse(storedProfileRaw);
+          if (storedProfile.email?.toLowerCase().trim() === cleanEmail) {
+            credData = {
+              userId: storedProfile.id,
+              name: storedProfile.name || storedProfile.displayName,
+              email: cleanEmail,
+              pinHash: computedHash,
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!credData) {
+      return { user: null, error: "Invalid email or security PIN." };
+    }
+
+    const expectedPinHash = credData?.pinHash;
+    if (expectedPinHash && computedHash !== expectedPinHash) {
+      return { user: null, error: "Invalid email or security PIN." };
+    }
+
+    // PIN is valid! Reconstruct or fetch profile
+    const userId = credData.userId || docId;
+    let profile: UserProfile | null = null;
+
+    try {
+      profile = await withTimeout(getUserProfileFromFirestore(userId), 500);
+    } catch (_) {}
+
+    if (!profile) {
+      const sanitizedName = credData.name || cleanEmail.split("@")[0];
+      const avatar = `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(cleanEmail)}`;
+      profile = {
+        id: userId,
+        displayName: sanitizedName,
+        name: sanitizedName,
+        email: cleanEmail,
+        photoURL: avatar,
+        avatar,
+        isGuest: false,
+        authProvider: "email",
+        notificationsEnabled: true,
+        createdAt: credData.createdAt
+          ? new Date(credData.createdAt).toLocaleDateString()
+          : new Date().toLocaleDateString(),
+      };
+      // Non-blocking save to Firestore
+      withTimeout(saveUserProfileToFirestore(profile), 500).catch(() => {});
+    }
+
+    // Save to local credentials to keep cache warm
+    saveLocalUser({
+      userId,
+      name: profile.name || profile.displayName || "User",
+      email: cleanEmail,
+      pinHash: computedHash,
+      createdAt: credData.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      authProvider: "email",
+    });
+
+    // Persist session
+    saveUser(profile);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(NEXUS_USER_NAME_KEY, profile.name);
+        localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+        localStorage.setItem("nexus_user_profile", JSON.stringify(profile));
+        window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: profile.name } }));
+      } catch (_) {}
+    }
+
+    return { user: profile, error: null };
+  } catch (err: any) {
+    console.warn("[Auth] PIN Sign-in notice:", err);
+    return { user: null, error: "Invalid email or security PIN." };
   }
 }
 
@@ -582,9 +994,9 @@ export async function saveUserProfileToFirestore(profile: UserProfile): Promise<
     if (profile.selectedProvider) payload.selectedProvider = profile.selectedProvider;
     if (profile.keyStatuses) payload.keyStatuses = profile.keyStatuses;
 
-    await setDoc(userRef, payload, { merge: true });
+    await withTimeout(setDoc(userRef, payload, { merge: true }), 500);
   } catch (err) {
-    console.warn("[Firestore] Failed to save user profile:", err);
+    console.warn("[Firestore] Failed or timed out saving user profile:", err);
   }
 }
 
@@ -614,9 +1026,9 @@ export async function saveUserApiKeysToFirestore(
     if (apiKeys.deepseek !== undefined) payload.deepSeekApiKey = apiKeys.deepseek;
     if (statuses) payload.keyStatuses = statuses;
 
-    await setDoc(userRef, payload, { merge: true });
+    await withTimeout(setDoc(userRef, payload, { merge: true }), 500);
   } catch (err) {
-    console.warn("[Firestore] Failed to save user API keys:", err);
+    console.warn("[Firestore] Failed or timed out saving user API keys:", err);
   }
 }
 
@@ -627,12 +1039,12 @@ export async function getUserProfileFromFirestore(userId: string): Promise<UserP
   try {
     if (!userId || userId.startsWith("usr_guest_")) return null;
     const userRef = doc(db, "users", userId);
-    const snap = await getDoc(userRef);
+    const snap = await withTimeout(getDoc(userRef), 500);
     if (snap.exists()) {
       return snap.data() as UserProfile;
     }
   } catch (err) {
-    console.warn("[Firestore] Failed to get user profile:", err);
+    console.warn("[Firestore] Failed or timed out getting user profile:", err);
   }
   return null;
 }

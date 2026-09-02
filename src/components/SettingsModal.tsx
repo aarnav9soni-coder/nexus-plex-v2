@@ -118,10 +118,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSavePreferredName = async () => {
     setNameError("");
-    const validation = validateAndSanitizeDisplayName(preferredName);
+    const activeUser = getStoredUser();
+    const fallback = activeUser?.name || userEmail?.split("@")[0] || "Creator";
+    const validation = validateAndSanitizeDisplayName(preferredName, fallback);
     if (!validation.isValid) {
-      setNameError(validation.errorMessage || "Please enter a valid display name.");
-      showError(validation.errorMessage || "Please enter a valid display name.");
+      setNameError(validation.errorMessage || "Please enter a appropriate name.");
+      showError(validation.errorMessage || "Please enter a appropriate name.");
       return;
     }
 
@@ -129,7 +131,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIsNameSaving(true);
     try {
       localStorage.setItem(NEXUS_USER_NAME_KEY, clean);
-      const activeUser = getStoredUser();
       if (activeUser) {
         activeUser.name = clean;
         saveUser(activeUser);
@@ -573,7 +574,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         }
                       }}
                       placeholder="e.g. Alex, Sarah, Dev"
-                      maxLength={32}
+                      maxLength={25}
                       className="flex-1 bg-[#111726] border border-[#1e2638] focus:border-cyan-400 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 font-medium focus:outline-none transition-colors"
                     />
                     <Button

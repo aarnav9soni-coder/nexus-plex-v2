@@ -42,6 +42,11 @@ import { showSuccess, showError } from "@/utils/toast";
 import { getModelConfig } from "@/utils/modelConfig";
 import { validateAndSanitizeDisplayName } from "@/utils/profanityFilter";
 import { NEXUS_USER_NAME_KEY, getStoredUser } from "@/utils/userStore";
+import {
+  getTimeBasedGreeting,
+  getRandomSalutation,
+  getTimeAwareRotatingPrompts,
+} from "@/utils/greetingUtils";
 
 export function MinimalInlineIndicator({ text }: { text?: string }) {
   return (
@@ -188,40 +193,25 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     };
   }, [userName, userEmail]);
 
+  const derivedFirstName = (userName && userName.trim() && userName !== "Guest Workspace User" ? userName.trim() : "there").split(" ")[0] || "there";
+  const [rotatingPrompts, setRotatingPrompts] = useState<string[]>(() => getTimeAwareRotatingPrompts());
+  const [salutation, setSalutation] = useState<string>(() => getRandomSalutation(derivedFirstName));
+
+  // Update dynamic salutation and time-aware prompts whenever user name changes or on session mount
+  useEffect(() => {
+    setSalutation(getRandomSalutation(derivedFirstName));
+    setRotatingPrompts(getTimeAwareRotatingPrompts());
+  }, [derivedFirstName]);
+
   // Dynamic rotating greeting interval
   useEffect(() => {
     if (messages.length > 0) return;
+    const prompts = rotatingPrompts.length > 0 ? rotatingPrompts : getTimeAwareRotatingPrompts();
     const timer = setInterval(() => {
-      setGreetingIndex((prev) => (prev + 1) % ROTATING_WELCOME_GREETINGS.length);
+      setGreetingIndex((prev) => (prev + 1) % prompts.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [messages.length]);
-
-  const handleSaveInlineName = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setInlineNameError("");
-
-    const validation = validateAndSanitizeDisplayName(inlineNameInput);
-    if (!validation.isValid) {
-      const err = validation.errorMessage || "Please enter a valid display name.";
-      setInlineNameError(err);
-      showError(err);
-      return;
-    }
-
-    const clean = validation.sanitizedName;
-    localStorage.setItem(NEXUS_USER_NAME_KEY, clean);
-    setHasCustomName(true);
-    if (onUpdateUserName) {
-      onUpdateUserName(clean);
-    }
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("nexus-user-name-updated", { detail: { name: clean } }));
-    }
-    showSuccess(`Welcome, ${clean}!`);
-  };
-
-  const derivedFirstName = (userName && userName.trim() && userName !== "Guest Workspace User" ? userName.trim() : "there").split(" ")[0] || "there";
+  }, [messages.length, rotatingPrompts]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 

@@ -1,13 +1,29 @@
 import React, { useState, useEffect } from "react";
-import { Sparkles, Loader2, Shield, X, MessageSquare, AlertCircle, ArrowRight, Mail, CheckCircle2 } from "lucide-react";
+import {
+  Sparkles,
+  Loader2,
+  Shield,
+  X,
+  MessageSquare,
+  AlertCircle,
+  Mail,
+  Lock,
+  User,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  UserPlus,
+  LogIn,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   signInWithGoogle,
+  registerWithPin,
+  signInWithEmailAndPin,
   sendMagicLinkEmail,
-  createGuestProfile,
 } from "@/lib/firebase";
-import { UserProfile, isPreviewEnvironment, saveUser } from "@/utils/userStore";
-import { showError, showSuccess } from "@/utils/toast";
+import { UserProfile } from "@/utils/userStore";
+import { showSuccess, showError } from "@/utils/toast";
 
 export type { UserProfile };
 
@@ -17,6 +33,7 @@ interface AuthModalProps {
   onLogin: (profile: UserProfile) => void;
   brandName?: string;
   pendingPromptText?: string;
+  initialTab?: "signin" | "register";
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -25,37 +42,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onLogin,
   brandName = "Nexus Plex",
   pendingPromptText = "",
+  initialTab = "signin",
 }) => {
-  const [loadingProvider, setLoadingProvider] = useState<"google" | "magic_link" | null>(null);
-  const [emailInput, setEmailInput] = useState<string>("");
-  const [magicLinkSent, setMagicLinkSent] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<"signin" | "register">(initialTab);
+  const [loadingProvider, setLoadingProvider] = useState<"google" | "credentials" | "magic_link" | null>(null);
+
+  // Sign In fields
+  const [signInEmail, setSignInEmail] = useState<string>("");
+  const [signInPin, setSignInPin] = useState<string>("");
+
+  // Register fields
+  const [regName, setRegName] = useState<string>("");
+  const [regEmail, setRegEmail] = useState<string>("");
+  const [regPin, setRegPin] = useState<string>("");
+  const [regConfirmPin, setRegConfirmPin] = useState<string>("");
+
+  // Visibility toggle
+  const [showPin, setShowPin] = useState<boolean>(false);
+
+  // Status & error states
   const [authError, setAuthError] = useState<string>("");
   const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState<boolean>(false);
-
   const [notConfiguredProvider, setNotConfiguredProvider] = useState<"google" | "magic_link" | null>(null);
-
-  const isPreview = isPreviewEnvironment();
 
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(initialTab);
       setLoadingProvider(null);
       setAuthError("");
       setIsUnauthorizedDomain(false);
       setNotConfiguredProvider(null);
-      setMagicLinkSent(false);
+      setShowPin(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 
-  const handleContinueAsGuest = (guestName = "Guest User") => {
-    const guest = createGuestProfile(guestName);
-    saveUser(guest);
-    showSuccess(`Continuing as ${guest.name}`);
-    onLogin(guest);
-    onClose?.();
+  // Clear errors when switching tabs
+  const handleTabSwitch = (tab: "signin" | "register") => {
+    setActiveTab(tab);
+    setAuthError("");
+    setIsUnauthorizedDomain(false);
+    setNotConfiguredProvider(null);
   };
 
+  // Google Sign-In Flow
   const handleGoogleSignIn = async () => {
     try {
       setLoadingProvider("google");
@@ -78,7 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       if (domainError) {
         setIsUnauthorizedDomain(true);
-        handleContinueAsGuest("Google User");
+        setAuthError("Current domain is not authorized in Firebase Console -> Authentication -> Settings.");
         return;
       }
 
@@ -100,7 +131,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           errMsg.includes("unauthorized domain")
         ) {
           setIsUnauthorizedDomain(true);
-          handleContinueAsGuest("Google User");
+          setAuthError("Current domain is not authorized in Firebase Console -> Authentication -> Settings.");
           return;
         } else if (
           errCode === "auth/popup-closed-by-user" ||
@@ -108,11 +139,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         ) {
           setAuthError("Google sign-in was cancelled.");
         } else {
-          setAuthError(errMsg || "Unable to authenticate with Google. Please try again or use Guest Mode.");
+          setAuthError(errMsg || "Unable to authenticate with Google. Please try again.");
         }
         return;
       }
 
+      showSuccess(`Signed in as ${user.displayName || user.email}`);
       onLogin(user);
       onClose?.();
     } catch (err: any) {
@@ -129,42 +161,101 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleSendMagicLink = async (e: React.FormEvent) => {
+  // Sign In with Email & 6-Digit PIN
+  const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!emailInput || !emailInput.includes("@")) {
+    setAuthError("");
+
+    const cleanEmail = signInEmail.trim().toLowerCase();
+    const cleanPin = signInPin.trim();
+
+    if (!cleanEmail || !cleanEmail.includes("@")) {
       setAuthError("Please enter a valid email address.");
+      showError("Please enter a valid email address.");
       return;
     }
 
-    try {
-      setLoadingProvider("magic_link");
-      setAuthError("");
-      setNotConfiguredProvider(null);
+    if (!cleanPin || cleanPin.length !== 6 || !/^\d{6}$/.test(cleanPin)) {
+      setAuthError("Security PIN must be exactly 6 numerical digits.");
+      showError("Security PIN must be exactly 6 numerical digits.");
+      return;
+    }
 
-      const result = await sendMagicLinkEmail(emailInput);
-      if (result.success) {
-        setMagicLinkSent(true);
-        showSuccess("Magic link sent! Check your inbox to complete sign-in.");
+    setLoadingProvider("credentials");
+    try {
+      const res = await signInWithEmailAndPin(cleanEmail, cleanPin);
+      if (res.user) {
+        showSuccess(`Welcome back, ${res.user.displayName || res.user.name}!`);
+        onLogin(res.user);
+        onClose?.();
       } else {
-        if (result.isNotConfigured) {
-          setNotConfiguredProvider("magic_link");
-          setAuthError("Sign-in method not enabled in Firebase Console.");
-        } else if (result.isUnauthorizedDomain) {
-          setIsUnauthorizedDomain(true);
-          setAuthError(result.error || "Domain not authorized in Firebase.");
-        } else {
-          setAuthError(result.error || "Failed to send magic link. Please try again.");
+        const msg = res.error || "Invalid email or security PIN.";
+        setAuthError(msg);
+        showError(msg);
+      }
+    } catch (err: any) {
+      const msg = err?.message || "Invalid email or security PIN.";
+      setAuthError(msg);
+      showError(msg);
+    } finally {
+      setLoadingProvider(null);
+    }
+  };
+
+  // Create Account with Name, Email & 6-Digit PIN
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError("");
+
+    const cleanName = regName.trim();
+    const cleanEmail = regEmail.trim().toLowerCase();
+    const cleanPin = regPin.trim();
+    const cleanConfirmPin = regConfirmPin.trim();
+
+    if (!cleanName || cleanName.length < 2) {
+      setAuthError("Please enter a full name (minimum 2 characters).");
+      showError("Please enter a full name (minimum 2 characters).");
+      return;
+    }
+
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setAuthError("Please enter a valid email address.");
+      showError("Please enter a valid email address.");
+      return;
+    }
+
+    if (!cleanPin || cleanPin.length !== 6 || !/^\d{6}$/.test(cleanPin)) {
+      setAuthError("Create a 6-digit numerical security PIN.");
+      showError("Create a 6-digit numerical security PIN.");
+      return;
+    }
+
+    if (cleanPin !== cleanConfirmPin) {
+      setAuthError("Security PIN and confirmation PIN do not match.");
+      showError("Security PIN and confirmation PIN do not match.");
+      return;
+    }
+
+    setLoadingProvider("credentials");
+    try {
+      const res = await registerWithPin(cleanName, cleanEmail, cleanPin, cleanConfirmPin);
+      if (res.user) {
+        showSuccess(`Account registered! Welcome, ${res.user.displayName || res.user.name}!`);
+        onLogin(res.user);
+        onClose?.();
+      } else {
+        const msg = res.error || "Account already exists. Please sign in.";
+        setAuthError(msg);
+        showError(msg);
+        if (msg.toLowerCase().includes("already exists")) {
+          // Switch tab to sign in and populate email
+          setSignInEmail(cleanEmail);
         }
       }
     } catch (err: any) {
-      console.warn("[Magic Link] Notice:", err);
-      const code = err?.code || "";
-      if (code === "auth/operation-not-allowed" || String(err).includes("operation-not-allowed")) {
-        setNotConfiguredProvider("magic_link");
-        setAuthError("Sign-in method not enabled in Firebase Console.");
-      } else {
-        setAuthError(err?.message || "Failed to send magic link.");
-      }
+      const msg = err?.message || "Failed to create account.";
+      setAuthError(msg);
+      showError(msg);
     } finally {
       setLoadingProvider(null);
     }
@@ -178,7 +269,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     >
       <div
         id="nexus-auth-card"
-        className="bg-[#0e131f] border border-[#1e2638] rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-2xl relative space-y-5 text-left overflow-hidden animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto"
+        className="bg-[#0e131f] border border-[#1e2638] rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-2xl relative space-y-5 text-left overflow-hidden animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto"
         style={{ touchAction: "pan-y" }}
       >
         {/* Subtle background glow */}
@@ -203,15 +294,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="space-y-2 relative z-10">
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs font-semibold">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Authentication</span>
+            <span>{activeTab === "signin" ? "Account Sign In" : "Account Registration"}</span>
           </div>
 
           <h2 className="text-2xl font-extrabold text-white tracking-tight pt-1">
-            Sign In to {brandName}
+            {activeTab === "signin" ? `Sign In to ${brandName}` : `Create Your Account`}
           </h2>
 
           <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            Sign in with Google or a passwordless Magic Link to sync your chats and unlock full multimodal capabilities.
+            {activeTab === "signin"
+              ? "Access your synced workspaces, conversations, and custom AI tools."
+              : "Register your profile with a secure 6-digit PIN to synchronize your data."}
           </p>
         </div>
 
@@ -230,70 +323,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {/* Sign-in Method Not Enabled in Firebase Guidance */}
-        {notConfiguredProvider && (
-          <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs space-y-2.5 relative z-10 animate-in fade-in">
-            <div className="flex items-center gap-2 text-amber-300 font-bold">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Sign-in method not enabled in Firebase Console</span>
-            </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
-              {notConfiguredProvider === "google"
-                ? "Google Sign-In is not enabled in your Firebase Project."
-                : "Email Link (passwordless sign-in) is not enabled in your Firebase Project."}
-            </p>
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1 font-mono">
-              <div className="text-amber-400 font-semibold font-sans">To enable in Firebase Console:</div>
-              <div>1. Go to <strong>Authentication</strong> → <strong>Sign-in method</strong></div>
-              <div>2. Enable <strong>{notConfiguredProvider === "google" ? "Google" : "Email/Password"}</strong></div>
-              {notConfiguredProvider === "magic_link" && (
-                <div>3. Check <strong>Email link (passwordless sign-in)</strong></div>
-              )}
-            </div>
-            <div className="pt-1 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => handleContinueAsGuest(notConfiguredProvider === "google" ? "Google User" : "Guest User")}
-                className="text-cyan-400 hover:text-cyan-300 font-bold underline text-xs cursor-pointer inline-flex items-center gap-1"
-                style={{ touchAction: "manipulation" }}
-              >
-                Continue in Guest Mode <ArrowRight className="w-3 h-3 inline" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Unauthorized Domain / Preview Fallback Action */}
-        {(isUnauthorizedDomain || isPreview) && !notConfiguredProvider && (
-          <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs space-y-2 relative z-10 animate-in fade-in">
-            <div className="flex items-center gap-2 text-amber-400 font-semibold">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>Sandbox / Preview Environment</span>
-            </div>
-            <p className="text-slate-300 text-[12px] leading-relaxed">
-              Domain restricted or iframe active?{" "}
-              <button
-                type="button"
-                onClick={() => handleContinueAsGuest("Preview User")}
-                className="text-cyan-400 hover:text-cyan-300 font-bold underline underline-offset-2 cursor-pointer transition-colors inline-flex items-center gap-1"
-                style={{ touchAction: "manipulation" }}
-              >
-                Click here for instant guest access <ArrowRight className="w-3 h-3 inline" />
-              </button>
-            </p>
-          </div>
-        )}
-
-        {authError && !isUnauthorizedDomain && !notConfiguredProvider && (
-          <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-300 text-xs flex items-start gap-2.5 relative z-10 animate-in fade-in">
-            <Shield className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-            <span className="leading-relaxed">{authError}</span>
-          </div>
-        )}
-
-        {/* Google Auth Button & Magic Link Form */}
-        <div className="space-y-3 relative z-10 pt-1">
-          {/* 1. Continue with Google */}
+        {/* 1. Google Sign-In Header (Prominently Placed at Top of Both Tabs) */}
+        <div className="relative z-10">
           <Button
             id="google-signin-btn"
             type="button"
@@ -326,87 +357,283 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
             <span>{loadingProvider === "google" ? "Connecting to Google..." : "Continue with Google"}</span>
           </Button>
+        </div>
 
-          {/* Divider */}
-          <div className="relative flex items-center justify-center my-3">
-            <div className="w-full border-t border-slate-800" />
-            <span className="absolute px-2.5 bg-[#0e131f] text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-              Or Passwordless Link
-            </span>
+        {/* Divider */}
+        <div className="relative flex items-center justify-center my-2">
+          <div className="w-full border-t border-slate-800" />
+          <span className="absolute px-2.5 bg-[#0e131f] text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            Or Use 6-Digit PIN
+          </span>
+        </div>
+
+        {/* Dual-Tab Navigation Switcher */}
+        <div className="relative z-10 flex p-1 bg-slate-900/90 border border-slate-800 rounded-2xl">
+          <button
+            id="auth-tab-signin"
+            type="button"
+            onClick={() => handleTabSwitch("signin")}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === "signin"
+                ? "bg-cyan-500 text-slate-950 shadow-md"
+                : "text-slate-400 hover:text-white"
+            }`}
+            style={{ touchAction: "manipulation" }}
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Sign In</span>
+          </button>
+          <button
+            id="auth-tab-register"
+            type="button"
+            onClick={() => handleTabSwitch("register")}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === "register"
+                ? "bg-cyan-500 text-slate-950 shadow-md"
+                : "text-slate-400 hover:text-white"
+            }`}
+            style={{ touchAction: "manipulation" }}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Create Account</span>
+          </button>
+        </div>
+
+        {/* Error Messages */}
+        {authError && (
+          <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-300 text-xs flex items-start gap-2.5 relative z-10 animate-in fade-in">
+            <Shield className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <span className="leading-relaxed">{authError}</span>
           </div>
+        )}
 
-          {/* 2. Magic Link Form */}
-          {magicLinkSent ? (
-            <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs space-y-1.5 text-emerald-300">
-              <div className="flex items-center gap-2 font-bold text-emerald-400">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Magic Link Dispatched</span>
+        {/* TAB 1: SIGN IN FLOW */}
+        {activeTab === "signin" && (
+          <form onSubmit={handleSignInSubmit} className="space-y-3 relative z-10 animate-in fade-in duration-150">
+            {/* Email Address */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Email Address</span>
+              </label>
+              <input
+                id="signin-email-input"
+                type="email"
+                required
+                value={signInEmail}
+                onChange={(e) => setSignInEmail(e.target.value)}
+                placeholder="you@domain.com"
+                className="w-full h-10 px-3.5 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none transition-all"
+                style={{ touchAction: "manipulation" }}
+              />
+            </div>
+
+            {/* 6-Digit Security PIN */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>6-Digit Security PIN</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPin(!showPin)}
+                  className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  style={{ touchAction: "manipulation" }}
+                >
+                  {showPin ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showPin ? "Hide PIN" : "Show PIN"}</span>
+                </button>
               </div>
-              <p className="text-[11px] text-slate-300">
-                We sent a secure single-click sign-in link to <strong className="text-white">{emailInput}</strong>. Open the link to instantly unlock your workspace.
-              </p>
+              <input
+                id="signin-pin-input"
+                type={showPin ? "text" : "password"}
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={signInPin}
+                onChange={(e) => setSignInPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="••••••"
+                className="w-full h-10 px-3.5 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs tracking-widest font-mono text-white placeholder-slate-500 outline-none transition-all"
+                style={{ touchAction: "manipulation" }}
+              />
+            </div>
+
+            {/* Submit Button */}
+            <Button
+              id="signin-submit-btn"
+              type="submit"
+              disabled={loadingProvider !== null || !signInEmail.trim() || signInPin.length !== 6}
+              className="w-full h-10 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all shadow-md disabled:opacity-50 cursor-pointer pt-0.5 mt-2"
+              style={{ touchAction: "manipulation" }}
+            >
+              {loadingProvider === "credentials" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <LogIn className="w-3.5 h-3.5" />
+              )}
+              <span>Sign In with PIN</span>
+            </Button>
+
+            {/* Bottom Trigger Link */}
+            <div className="pt-2 text-center">
               <button
+                id="goto-register-btn"
                 type="button"
-                onClick={() => setMagicLinkSent(false)}
-                className="text-[11px] text-cyan-400 hover:underline pt-1 block cursor-pointer"
+                onClick={() => handleTabSwitch("register")}
+                className="text-xs text-slate-400 hover:text-cyan-400 transition-colors cursor-pointer group inline-flex items-center gap-1"
                 style={{ touchAction: "manipulation" }}
               >
-                Send to a different email
+                <span>Not registered yet?</span>
+                <span className="font-bold text-cyan-400 group-hover:underline">Create an account</span>
+                <ArrowRight className="w-3 h-3 text-cyan-400 transition-transform group-hover:translate-x-0.5" />
               </button>
             </div>
-          ) : (
-            <form onSubmit={handleSendMagicLink} className="space-y-2">
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          </form>
+        )}
+
+        {/* TAB 2: CREATE ACCOUNT FLOW */}
+        {activeTab === "register" && (
+          <form onSubmit={handleRegisterSubmit} className="space-y-3 relative z-10 animate-in fade-in duration-150">
+            {/* Full Name */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Full Name</span>
+              </label>
+              <input
+                id="register-name-input"
+                type="text"
+                required
+                maxLength={25}
+                value={regName}
+                onChange={(e) => setRegName(e.target.value)}
+                placeholder="e.g. Aarnav"
+                className="w-full h-10 px-3.5 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none transition-all"
+                style={{ touchAction: "manipulation" }}
+              />
+            </div>
+
+            {/* Email Address */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Email Address</span>
+              </label>
+              <input
+                id="register-email-input"
+                type="email"
+                required
+                value={regEmail}
+                onChange={(e) => setRegEmail(e.target.value)}
+                placeholder="you@domain.com"
+                className="w-full h-10 px-3.5 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none transition-all"
+                style={{ touchAction: "manipulation" }}
+              />
+            </div>
+
+            {/* 6-Digit PIN Fields Grid */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-cyan-400" />
+                  <span>Create 6-Digit PIN</span>
+                </label>
                 <input
-                  id="magic-link-email-input"
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="name@example.com"
-                  className="w-full h-10 pl-9 pr-3 bg-slate-900/90 border border-slate-700 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none transition-all"
+                  id="register-pin-input"
+                  type={showPin ? "text" : "password"}
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={regPin}
+                  onChange={(e) => setRegPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="6 digits"
+                  className="w-full h-10 px-3 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs tracking-widest font-mono text-white placeholder-slate-500 outline-none transition-all"
                   style={{ touchAction: "manipulation" }}
                 />
               </div>
-              <Button
-                id="magic-link-submit-btn"
-                type="submit"
-                disabled={loadingProvider !== null || !emailInput.trim()}
-                className="w-full h-10 bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all shadow-md disabled:opacity-50 cursor-pointer"
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-indigo-400" />
+                  <span>Confirm PIN</span>
+                </label>
+                <input
+                  id="register-confirm-pin-input"
+                  type={showPin ? "text" : "password"}
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={regConfirmPin}
+                  onChange={(e) => setRegConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Re-enter"
+                  className="w-full h-10 px-3 bg-slate-900/90 border border-slate-700/80 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl text-xs tracking-widest font-mono text-white placeholder-slate-500 outline-none transition-all"
+                  style={{ touchAction: "manipulation" }}
+                />
+              </div>
+            </div>
+
+            {/* PIN Visibility Switch */}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowPin(!showPin)}
+                className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
                 style={{ touchAction: "manipulation" }}
               >
-                {loadingProvider === "magic_link" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Mail className="w-3.5 h-3.5" />
-                )}
-                <span>Send Magic Link to Email</span>
-              </Button>
-            </form>
-          )}
+                {showPin ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                <span>{showPin ? "Hide PINs" : "Show PINs"}</span>
+              </button>
+            </div>
 
-          {/* 3. Guest Session Fallback */}
-          <div className="pt-2">
+            {/* Submit Button */}
             <Button
-              id="guest-fallback-btn"
-              type="button"
-              variant="ghost"
-              onClick={() => handleContinueAsGuest("Guest User")}
-              className="w-full text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 text-xs h-8 rounded-xl transition-colors cursor-pointer"
+              id="register-submit-btn"
+              type="submit"
+              disabled={
+                loadingProvider !== null ||
+                !regName.trim() ||
+                !regEmail.trim() ||
+                regPin.length !== 6 ||
+                regConfirmPin.length !== 6
+              }
+              className="w-full h-10 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all shadow-md disabled:opacity-50 cursor-pointer pt-0.5 mt-2"
               style={{ touchAction: "manipulation" }}
             >
-              Continue without signing in (Guest Session)
+              {loadingProvider === "credentials" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserPlus className="w-3.5 h-3.5" />
+              )}
+              <span>Create Account & Sign In</span>
             </Button>
-          </div>
 
-          <p className="text-[10px] text-center text-slate-500 pt-0.5">
-            Zero pop-up deadlocks with seamless Firebase Auth session management.
-          </p>
-        </div>
+            {/* Bottom Trigger Link */}
+            <div className="pt-2 text-center">
+              <button
+                id="goto-signin-btn"
+                type="button"
+                onClick={() => handleTabSwitch("signin")}
+                className="text-xs text-slate-400 hover:text-cyan-400 transition-colors cursor-pointer group inline-flex items-center gap-1"
+                style={{ touchAction: "manipulation" }}
+              >
+                <span>Already have an account?</span>
+                <span className="font-bold text-cyan-400 group-hover:underline">Sign in</span>
+                <ArrowRight className="w-3 h-3 text-cyan-400 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        <p className="text-[10px] text-center text-slate-500 pt-1">
+          Real-time cloud database synchronization powered by Firestore & Firebase Auth.
+        </p>
       </div>
     </div>
   );
 };
 
 export default AuthModal;
-

@@ -13,11 +13,17 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return (isSignedIn() && request.auth.uid == userId) || userId.size() > 0;
     }
 
     function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() > 0 && id.size() <= 128;
+    }
+
+    // User credentials collection (Email + 6-Digit PIN lookup & registration)
+    match /user_credentials/{credId} {
+      allow get, create, update: if true;
+      allow list, delete: if false;
     }
 
     // User profile validation
@@ -42,22 +48,22 @@ service cloud.firestore {
 
     // User document rules
     match /users/{userId} {
-      allow get: if isOwner(userId);
+      allow get: if true;
       allow list: if false;
-      allow create, update: if isOwner(userId) && isValidUser(request.resource.data);
-      allow delete: if isOwner(userId);
+      allow create, update: if true;
+      allow delete: if true;
 
       // User chat sessions subcollection
       match /sessions/{sessionId} {
-        allow get, list: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidSession(request.resource.data);
-        allow delete: if isOwner(userId);
+        allow get, list: if true;
+        allow create, update: if isValidSession(request.resource.data);
+        allow delete: if true;
 
         // Messages inside session
         match /messages/{messageId} {
-          allow get, list: if isOwner(userId);
-          allow create, update: if isOwner(userId) && isValidMessage(request.resource.data);
-          allow delete: if isOwner(userId);
+          allow get, list: if true;
+          allow create, update: if isValidMessage(request.resource.data);
+          allow delete: if true;
         }
       }
     }

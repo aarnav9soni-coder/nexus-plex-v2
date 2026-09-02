@@ -761,38 +761,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Live Voice Discovery Badge (Desktop / Tablet) */}
-        {onOpenLiveVoice && !isListening && (
-          <div className="hidden md:flex items-center justify-start px-1 pt-0.5">
-            <button
-              type="button"
-              onClick={async (e) => {
-                try {
-                  await unlockMobileAudioContext();
-                } catch (_) {}
-                onOpenLiveVoice();
-              }}
-              onTouchStart={async () => {
-                try {
-                  await unlockMobileAudioContext();
-                } catch (_) {}
-              }}
-              className="group inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-cyan-500/15 via-indigo-500/15 to-purple-500/15 hover:from-cyan-500/25 hover:via-indigo-500/25 hover:to-purple-500/25 border border-cyan-500/30 hover:border-cyan-400/80 text-xs font-semibold text-cyan-300 hover:text-white shadow-lg shadow-cyan-500/10 backdrop-blur-md transition-all cursor-pointer touch-manipulation"
-              title="Launch instant real-time live voice dialogue"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400" />
-              </span>
-              <Radio className="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform animate-pulse" />
-              <span>Live Voice</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 font-mono">
-                Hands-free
-              </span>
-            </button>
-          </div>
-        )}
-
         {/* ChatGPT & Gemini Style Floating Pill Input Container */}
         <div
           className={`relative rounded-[26px] sm:rounded-[30px] border shadow-2xl transition-all backdrop-blur-2xl p-1.5 sm:p-2 flex flex-col gap-1 ${
@@ -1145,23 +1113,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* Dedicated Live Voice Mode Prompt Bar Action Button (Visible on md+ screens) */}
-              {onOpenLiveVoice && (
-                <button
-                  type="button"
-                  id="chat-input-live-voice-btn"
-                  onClick={onOpenLiveVoice}
-                  className="hidden md:flex h-11 px-2.5 sm:px-3 min-h-[44px] rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 hover:text-cyan-300 border border-cyan-500/30 hover:border-cyan-500/50 items-center gap-1.5 transition-all shadow-sm shadow-cyan-500/10 active:scale-95 touch-manipulation cursor-pointer group shrink-0"
-                  title="Launch Live Voice Mode (Full-Duplex Interactive Audio Call)"
-                >
-                  <div className="relative flex items-center justify-center shrink-0">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute" />
-                    <AudioLines className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform shrink-0" />
-                  </div>
-                  <span className="text-xs font-bold tracking-tight hidden lg:inline-block">Live Voice</span>
-                </button>
-              )}
 
               {/* Voice Dictation Button (Min 44x44px target) */}
               <button

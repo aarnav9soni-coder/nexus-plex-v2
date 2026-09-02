@@ -32,8 +32,7 @@ import {
   saveMessagesToFirestore,
   checkRedirectResult,
   completeMagicLinkSignIn,
-  signInWithGoogleOrGuest,
-  createGuestProfile,
+  signInWithGoogle,
 } from "@/lib/firebase";
 import {
   loadUserSessionsFromStorage,
@@ -441,25 +440,18 @@ export default function Index() {
     }
   };
 
-  // 2. PURE FIREBASE AUTH (GOOGLE, GUEST) HANDLERS
+  // 2. PURE FIREBASE AUTH (GOOGLE, APPLE) HANDLERS
   const handleGoogleSignIn = async () => {
-    const res = await signInWithGoogleOrGuest("Google User");
-    setUser(res.user);
-    saveUser(res.user);
-    localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
-    if (res.wasFallback && res.isNotConfigured) {
-      showSuccess("Google Sign-In ready in Guest fallback mode.");
-    } else {
+    const res = await signInWithGoogle();
+    if (res.user) {
+      setUser(res.user);
+      saveUser(res.user);
+      localStorage.setItem("nexus_user_session", JSON.stringify(res.user));
       showSuccess(`Welcome, ${res.user.displayName || res.user.name}!`);
+      executePendingPrompt(res.user);
+    } else if (res.error) {
+      showError(res.error.message);
     }
-  };
-
-  const handleManualNameSubmit = (enteredName: string) => {
-    const guestProfile = createGuestProfile(enteredName.trim() || "Guest User");
-    setUser(guestProfile);
-    saveUser(guestProfile);
-    localStorage.setItem("nexus_user_session", JSON.stringify(guestProfile));
-    showSuccess(`Welcome, ${guestProfile.name}!`);
   };
 
   const handleSignOut = async () => {
@@ -1314,7 +1306,13 @@ export default function Index() {
         /* SCREEN 1: ONBOARDING GATEWAY (ONLY RENDERED WHEN USER IS NULL) */
         <OnboardingScreen
           onGoogleSignIn={handleGoogleSignIn}
-          onNameSubmit={handleManualNameSubmit}
+          onLogin={(profile) => {
+            setUser(profile);
+            saveUser(profile);
+            localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+            showSuccess(`Welcome, ${profile.displayName || profile.name}!`);
+            executePendingPrompt(profile);
+          }}
           brandName={BRAND_NAME}
         />
       ) : (
@@ -1503,6 +1501,22 @@ export default function Index() {
           handleSendMessage(text);
           setIsWorkspaceToolsOpen(false);
         }}
+      />
+
+      {/* Tabbed Authentication Modal (Google & 6-Digit PIN) */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onLogin={(profile) => {
+          setUser(profile);
+          saveUser(profile);
+          localStorage.setItem("nexus_user_session", JSON.stringify(profile));
+          showSuccess(`Welcome, ${profile.displayName || profile.name}!`);
+          executePendingPrompt(profile);
+          setIsAuthModalOpen(false);
+        }}
+        brandName={BRAND_NAME}
+        pendingPromptText={pendingAuthPrompt?.text}
       />
 
       {/* Settings Modal (BYOK Key Manager) */}
