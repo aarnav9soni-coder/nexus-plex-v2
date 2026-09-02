@@ -202,7 +202,9 @@ export async function signInWithGoogle(): Promise<{
       ) {
         return {
           user: null,
-          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/operation-not-allowed"),
+          error: new Error(
+            "Sign-in method not enabled in Firebase Console. Please enable Google provider in Firebase Console -> Authentication -> Sign-in method."
+          ),
           isNotConfigured: true,
         };
       }
@@ -214,7 +216,9 @@ export async function signInWithGoogle(): Promise<{
       ) {
         return {
           user: null,
-          error: popupErr instanceof Error ? popupErr : new Error(pMsg || "auth/unauthorized-domain"),
+          error: new Error(
+            "Current domain is not authorized. Add this URL to Firebase Console -> Authentication -> Settings -> Authorized domains."
+          ),
           isUnauthorizedDomain: true,
         };
       }
@@ -236,11 +240,14 @@ export async function signInWithGoogle(): Promise<{
           if (
             rCode === "auth/operation-not-allowed" ||
             rCode === "auth/configuration-not-found" ||
-            rMsg.includes("operation-not-allowed")
+            rMsg.includes("operation-not-allowed") ||
+            rMsg.includes("not enabled")
           ) {
             return {
               user: null,
-              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/operation-not-allowed"),
+              error: new Error(
+                "Sign-in method not enabled in Firebase Console. Please enable Google provider in Firebase Console -> Authentication -> Sign-in method."
+              ),
               isNotConfigured: true,
             };
           }
@@ -251,7 +258,9 @@ export async function signInWithGoogle(): Promise<{
           ) {
             return {
               user: null,
-              error: redirectErr instanceof Error ? redirectErr : new Error(rMsg || "auth/unauthorized-domain"),
+              error: new Error(
+                "Current domain is not authorized. Add this URL to Firebase Console -> Authentication -> Settings -> Authorized domains."
+              ),
               isUnauthorizedDomain: true,
             };
           }
@@ -358,16 +367,26 @@ export async function signInWithGoogleOrGuest(
 /**
  * Send passwordless Magic Link / Email OTP to user's inbox
  */
-export async function sendMagicLinkEmail(email: string): Promise<{ success: boolean; error?: string }> {
+export async function sendMagicLinkEmail(
+  email: string
+): Promise<{
+  success: boolean;
+  error?: string;
+  isNotConfigured?: boolean;
+  isUnauthorizedDomain?: boolean;
+}> {
   if (!email || !email.includes("@")) {
-    return { success: false, error: "Please enter a valid email address" };
+    return { success: false, error: "Please enter a valid email address." };
   }
 
   const cleanEmail = email.trim().toLowerCase();
-  const currentUrl = typeof window !== "undefined" ? window.location.href : "http://localhost:3000";
+  const currentOrigin =
+    typeof window !== "undefined" && window.location.origin
+      ? window.location.origin
+      : "http://localhost:3000";
 
   const actionCodeSettings = {
-    url: currentUrl,
+    url: currentOrigin,
     handleCodeInApp: true,
   };
 
@@ -378,8 +397,36 @@ export async function sendMagicLinkEmail(email: string): Promise<{ success: bool
     }
     return { success: true };
   } catch (err: any) {
-    console.warn("[Firebase Auth] sendMagicLinkEmail error:", err);
-    return { success: false, error: err?.message || "Failed to send magic link" };
+    const errCode = err?.code || "";
+    const errMsg = err?.message || String(err);
+    console.warn(`[Firebase Auth] sendMagicLinkEmail error (${errCode}):`, errMsg);
+
+    const isNotConfigured =
+      errCode === "auth/operation-not-allowed" ||
+      errCode === "auth/admin-restricted-operation" ||
+      errMsg.includes("operation-not-allowed") ||
+      errMsg.includes("not enabled");
+
+    const isUnauthorizedDomain =
+      errCode === "auth/unauthorized-domain" ||
+      errMsg.includes("unauthorized-domain") ||
+      errMsg.includes("unauthorized domain");
+
+    let friendlyMessage = errMsg || "Failed to send magic link.";
+    if (isNotConfigured) {
+      friendlyMessage =
+        "Sign-in method not enabled in Firebase Console. Enable Email/Password with 'Email link (passwordless sign-in)' in Firebase Console -> Authentication -> Sign-in method.";
+    } else if (isUnauthorizedDomain) {
+      friendlyMessage =
+        "Current domain is not authorized for Firebase Auth. Add this domain in Firebase Console -> Authentication -> Settings -> Authorized domains.";
+    }
+
+    return {
+      success: false,
+      error: friendlyMessage,
+      isNotConfigured,
+      isUnauthorizedDomain,
+    };
   }
 }
 

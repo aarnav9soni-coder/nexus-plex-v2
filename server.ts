@@ -304,15 +304,16 @@ async function startServer() {
       const geminiKey = (customApiKey || process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "").trim();
 
       if (geminiKey) {
+        const validModels = ["gemini-3.7-flash", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.1-pro-preview"];
         const candidateModels = Array.from(
           new Set([
             model,
-            "gemini-3.7-flash",
             "gemini-3.1-flash-lite",
             "gemini-flash-latest",
+            "gemini-3.7-flash",
             "gemini-3.1-pro-preview",
           ])
-        ).filter((m) => !m.includes("3.6") && !m.includes("3.5") && !m.includes("2.5") && !m.includes("1.5"));
+        ).filter((m) => validModels.includes(m));
         for (const m of candidateModels) {
           try {
             const ai = getGenAI(geminiKey);
@@ -372,7 +373,7 @@ async function startServer() {
     if (lower.includes("3.1-pro") || lower.includes("pro-preview")) return "gemini-3.1-pro-preview";
     if (lower.includes("3.1-flash-lite") || lower.includes("flash-lite") || lower.includes("lite")) return "gemini-3.1-flash-lite";
     if (lower.includes("flash-latest")) return "gemini-flash-latest";
-    if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7") || lower.includes("3.6") || lower.includes("3.5") || lower.includes("2.5") || lower.includes("1.5")) return "gemini-3.7-flash";
+    if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7") || lower.includes("3.6") || lower.includes("3.5") || lower.includes("2.5") || lower.includes("2.0") || lower.includes("1.5")) return "gemini-3.7-flash";
 
     return trimmed;
   };
@@ -868,20 +869,23 @@ async function startServer() {
         formattedContents.push({ role: "user", parts: [{ text: "Hello" }] });
       }
 
-      // Dynamic Gemini Model Candidate Cascade with valid active models in optimal failover order
+      // Dynamic Gemini Model Candidate Cascade with strictly valid active models in optimal failover order
+      const VALID_GEMINI_MODELS = [
+        "gemini-3.7-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-latest",
+        "gemini-3.1-pro-preview",
+      ];
+
       const geminiCandidates = Array.from(
         new Set([
           activeModelId,
-          "gemini-2.5-flash",
-          "gemini-2.0-flash",
-          "gemini-1.5-flash",
-          "gemini-3.7-flash",
           "gemini-3.1-flash-lite",
           "gemini-flash-latest",
+          "gemini-3.7-flash",
           "gemini-3.1-pro-preview",
-          "gemini-1.5-pro",
         ])
-      );
+      ).filter((m) => VALID_GEMINI_MODELS.includes(m));
 
       const ai = getGenAI(geminiKey);
       let streamSucceeded = false;

@@ -32,6 +32,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [authError, setAuthError] = useState<string>("");
   const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState<boolean>(false);
 
+  const [notConfiguredProvider, setNotConfiguredProvider] = useState<"google" | "magic_link" | null>(null);
+
   const isPreview = isPreviewEnvironment();
 
   useEffect(() => {
@@ -39,6 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLoadingProvider(null);
       setAuthError("");
       setIsUnauthorizedDomain(false);
+      setNotConfiguredProvider(null);
       setMagicLinkSent(false);
     }
   }, [isOpen]);
@@ -58,6 +61,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLoadingProvider("google");
       setAuthError("");
       setIsUnauthorizedDomain(false);
+      setNotConfiguredProvider(null);
 
       const { user, error, isUnauthorizedDomain: domainError, isNotConfigured } = await signInWithGoogle();
 
@@ -67,8 +71,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
 
       if (isNotConfigured) {
-        showSuccess("Google Sign-In ready in Guest fallback mode.");
-        handleContinueAsGuest("Google User");
+        setNotConfiguredProvider("google");
+        setAuthError("Sign-in method not enabled in Firebase Console.");
         return;
       }
 
@@ -84,10 +88,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (
           errCode === "auth/operation-not-allowed" ||
           errCode === "auth/configuration-not-found" ||
-          errMsg.includes("operation-not-allowed")
+          errMsg.includes("operation-not-allowed") ||
+          errMsg.includes("not enabled")
         ) {
-          showSuccess("Google Sign-In ready in Guest fallback mode.");
-          handleContinueAsGuest("Google User");
+          setNotConfiguredProvider("google");
+          setAuthError("Sign-in method not enabled in Firebase Console.");
           return;
         } else if (
           errCode === "auth/unauthorized-domain" ||
@@ -112,7 +117,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onClose?.();
     } catch (err: any) {
       console.warn("[Google Auth] Notice:", err);
-      handleContinueAsGuest("Google User");
+      const code = err?.code || "";
+      if (code === "auth/operation-not-allowed" || String(err).includes("operation-not-allowed")) {
+        setNotConfiguredProvider("google");
+        setAuthError("Sign-in method not enabled in Firebase Console.");
+      } else {
+        setAuthError(err?.message || "Google authentication failed.");
+      }
     } finally {
       setLoadingProvider(null);
     }
@@ -128,15 +139,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       setLoadingProvider("magic_link");
       setAuthError("");
+      setNotConfiguredProvider(null);
+
       const result = await sendMagicLinkEmail(emailInput);
       if (result.success) {
         setMagicLinkSent(true);
         showSuccess("Magic link sent! Check your inbox to complete sign-in.");
       } else {
-        setAuthError(result.error || "Failed to send magic link. Please try again.");
+        if (result.isNotConfigured) {
+          setNotConfiguredProvider("magic_link");
+          setAuthError("Sign-in method not enabled in Firebase Console.");
+        } else if (result.isUnauthorizedDomain) {
+          setIsUnauthorizedDomain(true);
+          setAuthError(result.error || "Domain not authorized in Firebase.");
+        } else {
+          setAuthError(result.error || "Failed to send magic link. Please try again.");
+        }
       }
     } catch (err: any) {
-      setAuthError(err?.message || "Failed to send magic link.");
+      console.warn("[Magic Link] Notice:", err);
+      const code = err?.code || "";
+      if (code === "auth/operation-not-allowed" || String(err).includes("operation-not-allowed")) {
+        setNotConfiguredProvider("magic_link");
+        setAuthError("Sign-in method not enabled in Firebase Console.");
+      } else {
+        setAuthError(err?.message || "Failed to send magic link.");
+      }
     } finally {
       setLoadingProvider(null);
     }
@@ -202,8 +230,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
+        {/* Sign-in Method Not Enabled in Firebase Guidance */}
+        {notConfiguredProvider && (
+          <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs space-y-2.5 relative z-10 animate-in fade-in">
+            <div className="flex items-center gap-2 text-amber-300 font-bold">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Sign-in method not enabled in Firebase Console</span>
+            </div>
+            <p className="text-slate-300 text-[11px] leading-relaxed">
+              {notConfiguredProvider === "google"
+                ? "Google Sign-In is not enabled in your Firebase Project."
+                : "Email Link (passwordless sign-in) is not enabled in your Firebase Project."}
+            </p>
+            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 space-y-1 font-mono">
+              <div className="text-amber-400 font-semibold font-sans">To enable in Firebase Console:</div>
+              <div>1. Go to <strong>Authentication</strong> → <strong>Sign-in method</strong></div>
+              <div>2. Enable <strong>{notConfiguredProvider === "google" ? "Google" : "Email/Password"}</strong></div>
+              {notConfiguredProvider === "magic_link" && (
+                <div>3. Check <strong>Email link (passwordless sign-in)</strong></div>
+              )}
+            </div>
+            <div className="pt-1 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleContinueAsGuest(notConfiguredProvider === "google" ? "Google User" : "Guest User")}
+                className="text-cyan-400 hover:text-cyan-300 font-bold underline text-xs cursor-pointer inline-flex items-center gap-1"
+                style={{ touchAction: "manipulation" }}
+              >
+                Continue in Guest Mode <ArrowRight className="w-3 h-3 inline" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Unauthorized Domain / Preview Fallback Action */}
-        {(isUnauthorizedDomain || isPreview) && (
+        {(isUnauthorizedDomain || isPreview) && !notConfiguredProvider && (
           <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-xs space-y-2 relative z-10 animate-in fade-in">
             <div className="flex items-center gap-2 text-amber-400 font-semibold">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -223,7 +284,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {authError && !isUnauthorizedDomain && (
+        {authError && !isUnauthorizedDomain && !notConfiguredProvider && (
           <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-300 text-xs flex items-start gap-2.5 relative z-10 animate-in fade-in">
             <Shield className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
             <span className="leading-relaxed">{authError}</span>

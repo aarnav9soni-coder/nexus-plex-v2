@@ -221,7 +221,7 @@ export function getApiModelId(modelId: string = "gemini-3.7-flash"): string {
   if (lower.includes("3.1-pro") || lower.includes("pro-preview")) return "gemini-3.1-pro-preview";
   if (lower.includes("3.1-flash-lite") || lower.includes("flash-lite") || lower.includes("lite")) return "gemini-3.1-flash-lite";
   if (lower.includes("flash-latest")) return "gemini-flash-latest";
-  if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7") || lower.includes("3.6") || lower.includes("3.5") || lower.includes("2.5") || lower.includes("1.5")) return "gemini-3.7-flash";
+  if (lower.includes("gemini") || lower.includes("flash") || lower.includes("3.7") || lower.includes("3.6") || lower.includes("3.5") || lower.includes("2.5") || lower.includes("2.0") || lower.includes("1.5")) return "gemini-3.7-flash";
 
   return trimmed;
 }
